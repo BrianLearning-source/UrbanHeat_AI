@@ -3,9 +3,9 @@
 Pydantic otomatis memeriksa data. Kalau Flutter mengirim latitude "abc",
 FastAPI langsung menolaknya dengan error 422 sebelum kodemu dijalankan.
 """
-from datetime import date as Date
 from datetime import datetime
 from typing import Literal
+from datetime import date as Date
 
 from pydantic import BaseModel, Field
 
@@ -99,6 +99,13 @@ class HeatIntensitySummaryResponse(BaseModel):
 
     generated_at: datetime
 
+    # Observation metadata
+    dataset_version: str | None = None
+    observation_date: Date | None = None
+    observation_count: int | None = None
+    measured_count: int | None = None
+    imputed_count: int | None = None
+
 class Hotspot(BaseModel):
     rank: int
     grid_id: str
@@ -119,11 +126,19 @@ class HotspotsResponse(BaseModel):
 
 class AreaDetailResponse(BaseModel):
     grid_id: str
+
     indicators: list[Indicator]
     factors: list[Factor]
     dimensions: list[Dimension]
     mitigations: list[Mitigation]
+
     is_dummy: bool
+
+    # Observation metadata
+    source: Literal["observations", "ml_model"] = "observations"
+    dataset_version: str | None = None
+    observation_date: Date | None = None
+    explanation_available: bool = False
 
 
 # ---------- FORMAT ERROR (selalu sama) ----------
@@ -131,6 +146,73 @@ class ErrorBody(BaseModel):
     code: str
     message: str
 
+DatasetVersionStatus = Literal[
+    "draft",
+    "validated",
+    "active",
+    "archived",
+]
+
+
+class DatasetVersionResponse(BaseModel):
+    version_code: str
+    source_filename: str
+    period_start: Date
+    period_end: Date
+    row_count: int
+    grid_count: int
+    status: DatasetVersionStatus
 
 class ErrorResponse(BaseModel):
     error: ErrorBody
+
+class GridPointResponse(BaseModel):
+    point_id: int
+    latitude: float
+    longitude: float
+
+
+class DatasetGridPointsResponse(BaseModel):
+    version_code: str
+    total_points: int
+    items: list[GridPointResponse]
+
+
+class ObservationResponse(BaseModel):
+    id: int
+    point_id: int
+    observation_date: Date
+
+    lst_celsius: float
+    ndvi: float
+    ndbi: float
+
+    t2m_max: float
+    allsky_sfc_sw_dwn: float
+    rh2m: float
+
+    is_imputed: bool
+    imputation_method: str
+    expected_error_c: float
+
+    satellite_source: str | None
+    sat_aqua: bool
+    sat_terra: bool
+
+    composite_start: Date | None
+    composite_completed_at: Date | None
+    composite_age_days: float | None
+
+    ndvi_imputed: bool
+    ndbi_imputed: bool
+
+
+class DatasetObservationsResponse(BaseModel):
+    version_code: str
+
+    returned_count: int
+    limit: int
+    offset: int
+    has_more: bool
+
+    items: list[ObservationResponse]
