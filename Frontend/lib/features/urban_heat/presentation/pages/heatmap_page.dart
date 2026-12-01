@@ -21,6 +21,7 @@ class HeatmapPage extends StatefulWidget {
   final HeatmapObservationRepository? repository;
   final UrbanHeatApiRepository? apiRepository;
 
+  final ProfileRepository profileRepository;
   @override
   State<HeatmapPage> createState() => _HeatmapPageState();
 }
@@ -115,7 +116,10 @@ class _HeatmapPageState extends State<HeatmapPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const AppTopBar(),
+              StreamBuilder<UserProfile?>(stream: _profileStream, builder: (context, snapshot) {
+                return AppTopBar(avatarUrl: snapshot.data?.avatarUrl, onProfileTap: () => context.go('/profile'),);
+              },
+            ),
               Padding(
                 padding: AppSpacing.screenPaddingH,
                 child: Column(

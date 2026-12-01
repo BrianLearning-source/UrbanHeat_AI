@@ -5,6 +5,11 @@ import 'package:latlong2/latlong.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../core/failures.dart';
+import '../../domain/entities/prediction.dart';
+import '../../domain/repositories/prediction_repository.dart';
+import '../../../profile/domain/entities/user_profile.dart';
+import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
 import '../../../../shared/widgets/buttons.dart';
 import '../../../../shared/widgets/info_card.dart';
@@ -78,14 +83,22 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const AppTopBar(),
+              StreamBuilder<UserProfile?>(
+                stream: _profileStream,
+                builder: (context, snapshot) {
+                  return AppTopBar(
+                    avatarUrl: snapshot.data?.avatarUrl,
+                    onProfileTap: () => context.go('/profile'),
+                  );
+                },
+              ),
               Padding(
                 padding: AppSpacing.screenPaddingH,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: AppSpacing.xs),
-                    _buildHeader(context),
+                    _buildHeader(context, prediction),
                     const SizedBox(height: AppSpacing.md),
                     const _PredictionGaugeCard(),
                     const SizedBox(height: AppSpacing.lg),
@@ -310,7 +323,7 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                 if (context.canPop()) {
                   context.pop();
                 } else {
-                  context.go('/heatmap');
+                  context.go('/home');
                 }
               },
               borderRadius: AppSpacing.roundedSm,
@@ -353,6 +366,26 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
           style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
         ),
       ],
+    );
+  }
+
+  Widget _buildErrorCard(String message) {
+    return InfoCard(
+      padding: AppSpacing.cardPaddingAll,
+      borderColor: AppColors.heatHigh,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.error_outline_rounded, color: AppColors.heatHigh),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTextStyles.body.copyWith(color: AppColors.primary),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -654,7 +687,9 @@ class _GaugeMetricItem extends StatelessWidget {
 }
 
 class _SpatioTemporalContextSection extends StatelessWidget {
-  const _SpatioTemporalContextSection();
+  const _SpatioTemporalContextSection({required this.prediction});
+
+  final Prediction prediction;
 
   @override
   Widget build(BuildContext context) {
@@ -753,14 +788,20 @@ class _ContextRow extends StatelessWidget {
 }
 
 class _ModelDiagnosticsSection extends StatelessWidget {
-  const _ModelDiagnosticsSection();
+  const _ModelDiagnosticsSection({required this.prediction});
+
+  final Prediction prediction;
 
   @override
   Widget build(BuildContext context) {
+    final statusColor = prediction.isDummy
+        ? AppColors.heatMedium
+        : AppColors.mitigation;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionTitle(
+        SectionTitle(
           title: 'Model Diagnostics',
         ),
         const SizedBox(height: AppSpacing.xs),
@@ -785,17 +826,19 @@ class _ModelDiagnosticsSection extends StatelessWidget {
               const SizedBox(height: AppSpacing.xs),
               Row(
                 children: [
-                  const Icon(
-                    Icons.check_circle_rounded,
+                  Icon(
+                    prediction.isDummy
+                        ? Icons.info_outline_rounded
+                        : Icons.check_circle_rounded,
                     size: AppSpacing.md,
-                    color: AppColors.mitigation,
+                    color: statusColor,
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
                       'No verified model status or confidence was returned.',
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.mitigation,
+                        color: statusColor,
                         fontWeight: FontWeight.w500,
                       ),
                     ),

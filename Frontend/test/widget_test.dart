@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:urbanheat_ai/features/urban_heat/domain/entities/prediction.dart';
+import 'package:urbanheat_ai/features/urban_heat/domain/repositories/prediction_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:urbanheat_ai/features/auth/domain/entities/app_user.dart';
@@ -47,7 +49,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Start the smoke flow at Home, where the navigation test begins.
-    expect(find.text('Good morning, Nasywa'), findsOneWidget);
+    expect(findTimeBasedGreeting('Nasywa'), findsOneWidget);
     expect(find.text('City-wide Heat\nOutlook (Kota\nMalang)'), findsOneWidget);
 
     // Scroll to and tap "Explore City Heatmap →" -> /heatmap
@@ -169,7 +171,7 @@ void main() {
     expect(authRepository.signUpName, 'Test User');
     expect(authRepository.signUpEmail, 'test@example.com');
     expect(authRepository.signUpPassword, 'password123');
-    expect(find.text('Good morning, Nasywa'), findsOneWidget);
+    expect(findTimeBasedGreeting('Nasywa'), findsOneWidget);
   });
 
   testWidgets('registration without a session remains unauthenticated', (
@@ -228,11 +230,19 @@ void main() {
       await tester.pumpWidget(UrbanHeatApp(router: router));
       await tester.pumpAndSettle();
 
-      expect(find.text('Good morning, Nasywa'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              RegExp(r'^Good (morning|afternoon|evening|night), Nasywa$')
+                  .hasMatch(widget.data ?? ''),
+        ),
+        findsOneWidget,
+      );
 
       router.go('/onboarding');
       await tester.pumpAndSettle();
-      expect(find.text('Good morning, Nasywa'), findsOneWidget);
+      expect(findTimeBasedGreeting('Nasywa'), findsOneWidget);
     },
   );
 
@@ -361,6 +371,23 @@ class _TestAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> updatePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {}
+
+  @override
+  Future<void> sendPasswordRecoveryEmail({
+    required String email,
+    required String redirectTo,
+  }) async {}
+
+  @override
+  Future<void> updatePasswordAfterRecovery({
+    required String newPassword,
+  }) async {}
+
+  @override
   Future<void> signOut() async {
     _isAuthenticated = false;
     _authChanges.add(null);
@@ -384,4 +411,31 @@ class _TestAuthRepository implements AuthRepository {
   }
 
   Future<void> dispose() => _authChanges.close();
+}
+
+class _FakePredictionRepository implements PredictionRepository {
+  @override
+  Future<PredictionResult> predict({
+    required double latitude,
+    required double longitude,
+    required DateTime date,
+  }) async {
+    return (
+      data: Prediction(
+        latitude: latitude,
+        longitude: longitude,
+        date: date,
+        predictedLstCelsius: 34.8,
+        baseValueCelsius: 30.6,
+        riskLevel: 'ELEVATED',
+        factors: const [],
+        dimensions: const [],
+        mitigations: const [],
+        modelVersion: 'dummy-0.2',
+        isDummy: true,
+        generatedAt: DateTime.utc(2026, 11, 12),
+      ),
+      failure: null,
+    );
+  }
 }

@@ -30,6 +30,7 @@ class HotspotsPage extends StatefulWidget {
 }
 
 class _HotspotsPageState extends State<HotspotsPage> {
+  late final Stream<UserProfile?> _profileStream;
   List<Hotspot> _hotspots = const [];
   bool _loading = true;
   bool _failed = false;
@@ -69,7 +70,15 @@ class _HotspotsPageState extends State<HotspotsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppTopBar(onProfileTap: () => context.go('/profile')),
+              StreamBuilder<UserProfile?>(
+                stream: _profileStream,
+                builder: (context, snapshot) {
+                  return AppTopBar(
+                    avatarUrl: snapshot.data?.avatarUrl,
+                    onProfileTap: () => context.go('/profile'),
+                  );
+                },
+              ),
               const SizedBox(height: AppSpacing.md),
               Padding(
                 padding: AppSpacing.screenPaddingH,

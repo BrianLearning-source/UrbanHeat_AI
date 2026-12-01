@@ -4,6 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../core/config/api_config.dart';
+import '../core/network/api_client.dart';
+import '../features/urban_heat/data/repositories/api_prediction_repository.dart';
+import '../features/urban_heat/domain/repositories/prediction_repository.dart';
+import '../features/profile/data/repositories/supabase_profile_repository.dart';
+import '../features/auth/presentation/pages/forgot_password_page.dart';
+import '../features/auth/presentation/pages/reset_password_page.dart';
 import '../features/urban_heat/presentation/pages/heatmap_page.dart';
 import '../features/urban_heat/presentation/pages/prediction_result_page.dart';
 import '../features/urban_heat/presentation/pages/home_page.dart';
@@ -23,7 +30,6 @@ import '../features/onboarding/presentation/pages/splash_pages.dart';
 import '../features/onboarding/presentation/pages/onboarding_pages.dart';
 import '../features/onboarding/data/repositories/shared_preferences_onboarding_repository.dart';
 import '../features/onboarding/domain/repositories/onboarding_repository.dart';
-import '../features/profile/data/repositories/mock_profile_repository.dart';
 import '../features/profile/domain/repositories/profile_repository.dart';
 import '../features/urban_heat/data/repositories/mock_urban_heat_repository.dart';
 import '../features/urban_heat/data/repositories/supabase_heatmap_repository.dart';
@@ -32,6 +38,9 @@ import '../features/urban_heat/domain/repositories/urban_heat_repository.dart';
 import '../shared/widgets/app_bottom_nav.dart';
 import '../features/auth/domain/repositories/auth_repository.dart';
 import '../features/auth/data/repositories/supabase_auth_repository.dart';
+import '../features/urban_heat/data/repositories/api_heat_intensity_repository.dart';
+import '../features/urban_heat/data/repositories/mock_heat_intensity_repository.dart';
+import '../features/urban_heat/domain/repositories/heat_intensity_repository.dart';
 
 final AuthRepository authRepository = SupabaseAuthRepository(
   Supabase.instance.client,
@@ -76,6 +85,10 @@ GoRouter createAppRouter({
     authRepository.authStateChanges,
   );
 
+  final dashboardHeatIntensityRepository =
+    heatIntensityRepository ??
+    const MockHeatIntensityRepository();
+
   return GoRouter(
     refreshListenable: authRefreshListenable,
     redirect: (context, state) {
@@ -85,9 +98,14 @@ GoRouter createAppRouter({
         '/onboarding',
         '/login',
         '/register',
+        '/forgot-password',
       }.contains(location);
 
-      if (!authRepository.isAuthenticated && !isPublicRoute) {
+      final isRecoveryRoute = location == '/reset-password';
+
+      if (!authRepository.isAuthenticated &&
+          !isPublicRoute &&
+          !isRecoveryRoute) {
         return Uri(
           path: '/login',
           queryParameters: {'from': state.uri.toString()},
@@ -95,6 +113,14 @@ GoRouter createAppRouter({
       }
 
       if (authRepository.isAuthenticated && isPublicRoute) {
+        final redirectLocation = state.uri.queryParameters['from'];
+
+        if (location == '/login' &&
+            redirectLocation != null &&
+            redirectLocation.startsWith('/') &&
+            !redirectLocation.startsWith('//')) {
+          return redirectLocation;
+        }
         return '/home';
       }
 
@@ -126,21 +152,35 @@ GoRouter createAppRouter({
             RegisterScreen(authRepository: authRepository),
       ),
       GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) => ForgotPasswordScreen(
+          authRepository: authRepository,
+          initialEmail: state.extra as String?,
+        ),
+      ),
+      GoRoute(
+        path: '/reset-password',
+        builder: (context, state) =>
+            ResetPasswordScreen(authRepository: authRepository),
+      ),
+      GoRoute(
         path: '/edit-profile',
         builder: (context, state) {
           final arguments = state.extra as EditProfileArguments?;
           return EditProfileScreen(
+            repository: profileRepository,
             initialName:
                 arguments?.name ??
                 profileRepo.getProfile().data?.name ??
                 'Nasywa',
-            initialPhotoPath: arguments?.photoPath,
+            initialAvatarUrl: arguments?.avatarUrl,
           );
         },
       ),
       GoRoute(
         path: '/change-password',
-        builder: (context, state) => const ChangePasswordScreen(),
+        builder: (context, state) =>
+            ChangePasswordScreen(authRepository: authRepository),
       ),
       GoRoute(
         path: '/notifications',

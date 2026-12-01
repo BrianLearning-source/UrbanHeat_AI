@@ -39,7 +39,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      const MaterialApp(home: HotspotsPage(repository: repository)),
+      const MaterialApp(home: HotspotsPage(repository: repository, profileRepository: MockProfileRepository(),)),
     );
     await tester.pumpAndSettle();
 
@@ -55,7 +55,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      const MaterialApp(home: HotspotsPage(repository: repository)),
+      const MaterialApp(home: HotspotsPage(repository: repository, profileRepository: MockProfileRepository(),  )),
     );
     await tester.pumpAndSettle();
 
