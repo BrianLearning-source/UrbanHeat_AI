@@ -1,18 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../features/urban_heat/data/repositories/supabase_heatmap_repository.dart';
+import '../../data/repositories/urban_heat_api_repository.dart';
 import '../../domain/entities/hotspot.dart';
 import '../../domain/repositories/urban_heat_repository.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
 import '../../../../shared/widgets/info_card.dart';
+import '../../../../shared/widgets/urban_heat_map.dart';
 
 class HotspotsPage extends StatefulWidget {
-  const HotspotsPage({super.key, required this.repository});
+  const HotspotsPage({
+    super.key,
+    required this.repository,
+    this.observationsRepository,
+    this.apiRepository,
+  });
 
   final UrbanHeatRepository repository;
+  final HeatmapObservationRepository? observationsRepository;
+  final UrbanHeatApiRepository? apiRepository;
 
   @override
   State<HotspotsPage> createState() => _HotspotsPageState();
@@ -22,19 +33,18 @@ class _HotspotsPageState extends State<HotspotsPage> {
   List<Hotspot> _hotspots = const [];
   bool _loading = true;
   bool _failed = false;
-
-  int _selectedFilterIndex = 0;
-  final List<String> _filters = const [
-    'All',
-    'Lowokwaru',
-    'Klojen',
-    'Blimbing',
-  ];
+  int? _selectedObservationId;
+  Future<UrbanHeatResult<List<Hotspot>>>? _apiFuture;
 
   @override
   void initState() {
     super.initState();
-    _loadHotspots();
+    final apiRepository = widget.apiRepository;
+    if (apiRepository != null) {
+      _apiFuture = apiRepository.getHotspots();
+    } else {
+      _loadHotspots();
+    }
   }
 
   Future<void> _loadHotspots() async {
@@ -50,6 +60,7 @@ class _HotspotsPageState extends State<HotspotsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.apiRepository != null) return _buildLive(context);
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -67,10 +78,42 @@ class _HotspotsPageState extends State<HotspotsPage> {
                   children: [
                     _buildHeader(),
                     const SizedBox(height: AppSpacing.md),
-                    _buildFilterChips(),
-                    const SizedBox(height: AppSpacing.md),
-                    const _HotspotsMapOverview(),
+                    Text(
+                      'Historical observation context',
+                      style: AppTextStyles.sectionTitle,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    UrbanHeatMap(
+                      observationsRepository: widget.observationsRepository,
+                      height: 280,
+                      selectedObservationId: _selectedObservationId,
+                      onObservationSelected: (observation) {
+                        setState(() => _selectedObservationId = observation.id);
+                      },
+                      emptyMessage: widget.observationsRepository == null
+                          ? 'Stored observation locations are not connected on this page.'
+                          : 'No valid recorded observation locations are available.',
+                      infoMessage: 'Historical satellite observations only. Prototype hotspot cards below have no verified coordinates and are not mapped.',
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'This map shows historical stored observations only. '
+                      'Hotspot cards contain prototype predictions without '
+                      'verified coordinates or grid mapping, so they are not '
+                      'placed on the map. No district mapping is shown because '
+                      'the source records do not provide one.',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                     const SizedBox(height: AppSpacing.lg),
+                    Text(
+                      'Prototype hotspot ranking · not detected satellite hotspots',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
                     if (_loading)
                       const Center(child: CircularProgressIndicator())
                     else if (_failed)
@@ -81,8 +124,9 @@ class _HotspotsPageState extends State<HotspotsPage> {
                           padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                           child: _HotspotClusterCard(
                             item: item,
-                            onInspect: () =>
-                                context.go('/hotspots/area/${item.gridId}'),
+                            onInspect: () => context.go(
+                              hotspotAreaDetailPath(item),
+                            ),
                           ),
                         ),
                       ),
@@ -113,6 +157,133 @@ class _HotspotsPageState extends State<HotspotsPage> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLive(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+          child: Padding(
+            padding: AppSpacing.screenPaddingH,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppTopBar(onProfileTap: () => context.go('/profile')),
+                const SizedBox(height: AppSpacing.md),
+                Text('Potential Hotspots', style: AppTextStyles.pageTitle),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Top grid points ranked by Model 1 predicted LST for the '
+                  'latest week available from both models.',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                FutureBuilder<UrbanHeatResult<List<Hotspot>>>(
+                  future: _apiFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snapshot.hasError ||
+                        snapshot.data?.failure != null ||
+                        snapshot.data == null) {
+                      return const Text('Unable to load hotspots.');
+                    }
+                    final hotspots = snapshot.data!.data ?? const [];
+                    if (hotspots.isEmpty) {
+                      return const Text(
+                        'No model output is available for the shared weeks.',
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Model-1 hotspot map',
+                          style: AppTextStyles.sectionTitle,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        UrbanHeatMap(
+                          markers: [
+                            for (final hotspot in hotspots)
+                              if (hotspot.latitude != null &&
+                                  hotspot.longitude != null)
+                                UrbanHeatMapMarker(
+                                  point: LatLng(
+                                    hotspot.latitude!,
+                                    hotspot.longitude!,
+                                  ),
+                                  label: '${hotspot.rank}',
+                                  title: 'Point ID #${hotspot.gridId}',
+                                  description:
+                                      'Model 1 predicted LST: '
+                                      '${hotspot.temp.toStringAsFixed(2)} °C',
+                                  color: hotspot.rank == 1
+                                      ? AppColors.heatHigh
+                                      : AppColors.accent,
+                                  value: hotspot.temp,
+                                  minimum: hotspots.map((item) => item.temp).reduce((a, b) => a < b ? a : b),
+                                  maximum: hotspots.map((item) => item.temp).reduce((a, b) => a > b ? a : b),
+                                ),
+                          ],
+                          height: 280,
+                          showHeatSurface: false,
+                          colorScaleLabel: 'Model 1 predicted LST (°C)',
+                          infoMessage: 'Grid points are real model outputs; '
+                              'district labels are not supplied by the API.',
+                          emptyMessage: 'The API returned hotspots without '
+                              'grid coordinates.',
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        ...hotspots.map(
+                          (item) => Padding(
+                            padding:
+                                const EdgeInsets.only(bottom: AppSpacing.sm),
+                            child: _LiveHotspotCard(
+                              item: item,
+                              onInspect: () => context.go(
+                                hotspotAreaDetailPath(item),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        SizedBox(
+                          height: AppSpacing.xl + AppSpacing.lg,
+                          child: ElevatedButton.icon(
+                            onPressed: () => context.go('/heatmap'),
+                            icon: const Icon(Icons.map_outlined),
+                            label: Text(
+                              'View on Heatmap',
+                              style: AppTextStyles.body.copyWith(
+                                color: AppColors.surface,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.accent,
+                              foregroundColor: AppColors.surface,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: AppSpacing.roundedSm,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -157,139 +328,115 @@ class _HotspotsPageState extends State<HotspotsPage> {
     );
   }
 
-  Widget _buildFilterChips() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: List.generate(_filters.length, (index) {
-          final isSelected = _selectedFilterIndex == index;
-          return Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.xs),
-            child: InkWell(
-              onTap: () => setState(() => _selectedFilterIndex = index),
-              borderRadius: AppSpacing.roundedSm,
-              child: Container(
-                height: AppSpacing.xl + AppSpacing.xs / 2,
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: isSelected ? AppColors.primary : AppColors.surface,
-                  borderRadius: AppSpacing.roundedSm,
-                  border: Border.all(
-                    color: isSelected ? AppColors.primary : AppColors.border,
-                  ),
-                ),
-                child: Text(
-                  _filters[index],
-                  style: AppTextStyles.body.copyWith(
-                    color: isSelected ? AppColors.surface : AppColors.primary,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                  maxLines: 1,
-                ),
-              ),
-            ),
-          );
-        }),
-      ),
-    );
-  }
 }
 
-class _HotspotsMapOverview extends StatelessWidget {
-  const _HotspotsMapOverview();
+@visibleForTesting
+String hotspotAreaDetailPath(Hotspot hotspot) {
+  final pointId = int.tryParse(hotspot.gridId);
+  if (pointId == null || pointId <= 0) {
+    throw ArgumentError.value(hotspot.gridId, 'gridId', 'Expected point ID');
+  }
+  return '/hotspots/area/$pointId';
+}
+
+class _LiveHotspotCard extends StatelessWidget {
+  const _LiveHotspotCard({required this.item, required this.onInspect});
+
+  final Hotspot item;
+  final VoidCallback onInspect;
 
   @override
   Widget build(BuildContext context) {
     return InfoCard(
-      padding: EdgeInsets.zero,
-      child: ClipRRect(
-        borderRadius: AppSpacing.roundedMd,
-        child: SizedBox(
-          height: AppSpacing.xl * 4 + AppSpacing.md,
-          width: double.infinity,
-          child: ColoredBox(
-            color: AppColors.background,
-            child: Stack(
-              children: [
-                Positioned(
-                  top: AppSpacing.md,
-                  left: AppSpacing.md,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: AppSpacing.lg + AppSpacing.xs / 2,
+                height: AppSpacing.lg + AppSpacing.xs / 2,
+                decoration: BoxDecoration(
+                  color: item.rank == 1 ? AppColors.heatHigh : AppColors.accent,
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
                   child: Text(
-                    '3 hotspot clusters',
-                    style: AppTextStyles.caption,
+                    '${item.rank}',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.surface,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                const Align(
-                  alignment: Alignment(-0.2, 0.05),
-                  child: _MapClusterMarker(
-                    number: '1',
-                    color: AppColors.heatHigh,
-                    temp: '35.1°C',
-                  ),
-                ),
-                const Align(
-                  alignment: Alignment(0.65, 0.15),
-                  child: _MapClusterMarker(
-                    number: '2',
-                    color: AppColors.accent,
-                    temp: '34.6°C',
-                  ),
-                ),
-                const Align(
-                  alignment: Alignment(-0.65, 0.58),
-                  child: _MapClusterMarker(
-                    number: '3',
-                    color: AppColors.heatMedium,
-                    temp: '34.2°C',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MapClusterMarker extends StatelessWidget {
-  const _MapClusterMarker({
-    required this.number,
-    required this.color,
-    required this.temp,
-  });
-
-  final String number;
-  final Color color;
-  final String temp;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          temp,
-          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
-          maxLines: 1,
-        ),
-        Container(
-          width: AppSpacing.lg + AppSpacing.xs / 2,
-          height: AppSpacing.lg + AppSpacing.xs / 2,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          child: Center(
-            child: Text(
-              number,
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.surface,
-                fontWeight: FontWeight.w700,
               ),
-              maxLines: 1,
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Point ID #${item.gridId}',
+                      style: AppTextStyles.body.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 1,
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      item.tag,
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                      maxLines: 1,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              SizedBox(
+                width: AppSpacing.xl * 2 + AppSpacing.sm,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${item.temp.toStringAsFixed(2)}°C',
+                      style: AppTextStyles.tabular(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      maxLines: 1,
+                    ),
+                    Text(
+                      'Model 1 LST',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                      maxLines: 1,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          InkWell(
+            onTap: onInspect,
+            borderRadius: AppSpacing.roundedSm,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+              child: Text(
+                'Inspect area →',
+                style: AppTextStyles.body.copyWith(
+                  color: AppColors.accent,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -300,19 +447,9 @@ class _HotspotClusterCard extends StatelessWidget {
   final Hotspot item;
   final VoidCallback onInspect;
 
-  String get _title => switch (item.rank) {
-    1 => 'Arterial Commercial Axis',
-    2 => 'Industrial & Transit Corridor',
-    3 => 'Dense Residential Sector',
-    _ => item.title.replaceAll('\n', ' '),
-  };
+  String get _title => 'Point ID #${item.gridId}';
 
-  String get _subtitle => switch (item.rank) {
-    1 => 'Klojen · High NDBI, low NDVI',
-    2 => 'Blimbing · High impervious',
-    3 => 'Lowokwaru · Moderate-high',
-    _ => '${item.district} · ${item.tag}',
-  };
+  String get _subtitle => item.tag;
 
   String get _status =>
       item.riskLevel == 'HIGH' ? 'Potential hotspot' : 'Elevated risk';
@@ -373,6 +510,15 @@ class _HotspotClusterCard extends StatelessWidget {
                       ),
                       maxLines: 1,
                     ),
+                    if (item.latitude != null && item.longitude != null)
+                      Text(
+                        '${item.latitude!.toStringAsFixed(5)}, '
+                        '${item.longitude!.toStringAsFixed(5)}',
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                        maxLines: 1,
+                      ),
                   ],
                 ),
               ),

@@ -7,14 +7,29 @@ abstract interface class HeatmapObservationRepository {
   Future<List<HeatmapObservation>> getObservations();
 }
 
-class SupabaseHeatmapRepository implements HeatmapObservationRepository {
-  const SupabaseHeatmapRepository(this._client);
+class CachedHeatmapObservationRepository
+    implements HeatmapObservationRepository {
+  CachedHeatmapObservationRepository(this._source);
 
-  final SupabaseClient _client;
+  final HeatmapObservationRepository _source;
+  Future<List<HeatmapObservation>>? _observations;
+
+  @override
+  Future<List<HeatmapObservation>> getObservations() =>
+      _observations ??= _source.getObservations();
+
+  void invalidate() => _observations = null;
+}
+
+class SupabaseHeatmapRepository implements HeatmapObservationRepository {
+  const SupabaseHeatmapRepository([this._client]);
+
+  final SupabaseClient? _client;
 
   @override
   Future<List<HeatmapObservation>> getObservations() async {
-    final rows = await _client
+    final client = _client ?? Supabase.instance.client;
+    final rows = await client
         .from('malang_climate_pilot')
         .select('id,date,latitude,longitude,lst,ndvi')
         .order('date', ascending: false)

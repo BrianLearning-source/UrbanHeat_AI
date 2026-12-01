@@ -7,3 +7,17 @@ node_modules/
 
 # Supabase CLI temporary files
 supabase/.temp/
+
+# Virtual environment for ML validation (ignored)
+.venv_ml/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Temporary files
+*.tmp
+*.log
+
+# macOS archive artifacts
+__MACOSX/

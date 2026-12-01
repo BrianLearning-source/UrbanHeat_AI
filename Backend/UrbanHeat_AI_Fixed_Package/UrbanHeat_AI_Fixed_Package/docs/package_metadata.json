@@ -1,0 +1,29 @@
+{
+  "package": "UrbanHeat AI fixed aligned ML package",
+  "created_utc_note": "Generated from user-provided files in this conversation; no external data added.",
+  "region": "Kota Malang",
+  "grid_points": 116,
+  "week_start_convention": "Monday",
+  "models": {
+    "model1": "ExtraTreesRegressor absolute weekly LST in Celsius",
+    "model2": "HistGradientBoostingRegressor weekly spatial anomaly in Celsius"
+  },
+  "scikit_learn": "1.8.0",
+  "train_period": [
+    "2025-03-03",
+    "2026-04-27"
+  ],
+  "holdout_period": [
+    "2026-05-04",
+    "2026-09-28"
+  ],
+  "holdout_weeks": 22,
+  "matched_test_rows": 2518,
+  "feature_sources": [
+    "UrbanHeat_AI_dataset_weekly_final-2.csv",
+    "UrbanHeat_AI_v4_CHIRPS_Lunisolar.csv from uploaded ZIP"
+  ],
+  "uses_chirps_per_point": true,
+  "uses_lunisolar_features": true,
+  "no_model_averaging": true
+}
