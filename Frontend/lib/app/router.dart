@@ -32,6 +32,8 @@ import '../features/onboarding/data/repositories/shared_preferences_onboarding_r
 import '../features/onboarding/domain/repositories/onboarding_repository.dart';
 import '../features/profile/domain/repositories/profile_repository.dart';
 import '../features/urban_heat/data/repositories/mock_urban_heat_repository.dart';
+import '../features/urban_heat/data/repositories/supabase_heatmap_repository.dart';
+import '../features/urban_heat/data/repositories/urban_heat_api_repository.dart';
 import '../features/urban_heat/domain/repositories/urban_heat_repository.dart';
 import '../shared/widgets/app_bottom_nav.dart';
 import '../features/auth/domain/repositories/auth_repository.dart';
@@ -47,27 +49,38 @@ final AuthRepository authRepository = SupabaseAuthRepository(
 // Feature dependencies are constructed here and passed into pages.
 final UrbanHeatRepository urbanHeatFeatureRepository =
     const MockUrbanHeatRepository();
-// final ProfileRepository profileRepository = const MockProfileRepository();
-final ProfileRepository profileRepository = SupabaseProfileRepository(
-  Supabase.instance.client,
-);
+final HeatmapObservationRepository heatmapObservationRepository =
+    CachedHeatmapObservationRepository(const SupabaseHeatmapRepository());
+final UrbanHeatApiRepository urbanHeatApiRepository = UrbanHeatApiRepository();
+final ProfileRepository profileRepository = const MockProfileRepository();
 final OnboardingRepository onboardingRepository =
     const SharedPreferencesOnboardingRepository();
 
 final GoRouter appRouter = createAppRouter(
   authRepository: authRepository,
-  profileRepository: profileRepository,
-    heatIntensityRepository: ApiHeatIntensityRepository(
-    ApiClient(baseUrl: ApiConfig.baseUrl),
-    ),
+  useLiveApi: true,
 );
+
+@visibleForTesting
+int? pointIdFromRouteParameter(String? value) {
+  final pointId = int.tryParse(value ?? '');
+  return pointId != null && pointId > 0 ? pointId : null;
+}
 
 GoRouter createAppRouter({
   required AuthRepository authRepository,
-  required ProfileRepository profileRepository,
-  PredictionRepository? predictionRepository,
-  HeatIntensityRepository? heatIntensityRepository,
+  bool useLiveApi = false,
+  HeatmapObservationRepository? heatmapRepository,
+  UrbanHeatRepository? urbanHeatRepository,
+  ProfileRepository? profile,
+  OnboardingRepository? onboarding,
+  UrbanHeatApiRepository? apiRepository,
 }) {
+  final liveApi = useLiveApi ? (apiRepository ?? urbanHeatApiRepository) : null;
+  final heatmapRepo = heatmapRepository ?? heatmapObservationRepository;
+  final urbanHeatRepo = urbanHeatRepository ?? urbanHeatFeatureRepository;
+  final profileRepo = profile ?? profileRepository;
+  final onboardingRepo = onboarding ?? onboardingRepository;
   final authRefreshListenable = _AuthStateRefreshListenable(
     authRepository.authStateChanges,
   );
@@ -119,12 +132,12 @@ GoRouter createAppRouter({
       GoRoute(
         path: '/splash',
         builder: (context, state) =>
-            SplashScreen(repository: onboardingRepository),
+            SplashScreen(repository: onboardingRepo),
       ),
       GoRoute(
         path: '/onboarding',
         builder: (context, state) =>
-            OnboardingScreen(repository: onboardingRepository),
+            OnboardingScreen(repository: onboardingRepo),
       ),
       GoRoute(
         path: '/login',
@@ -158,7 +171,7 @@ GoRouter createAppRouter({
             repository: profileRepository,
             initialName:
                 arguments?.name ??
-                profileRepository.getProfile().data?.name ??
+                profileRepo.getProfile().data?.name ??
                 'Nasywa',
             initialAvatarUrl: arguments?.avatarUrl,
           );
@@ -200,8 +213,12 @@ GoRouter createAppRouter({
             routes: [
               GoRoute(
                 path: '/home',
-                builder: (context, state) =>
-                    HomePage(profileRepository: profileRepository, heatIntensityRepository: dashboardHeatIntensityRepository,),
+                builder: (context, state) => HomePage(
+                  userName:
+                      profileRepo.getProfile().data?.name ?? 'Nasywa',
+                  apiRepository: liveApi,
+                ),
+
               ),
             ],
           ),
@@ -210,17 +227,19 @@ GoRouter createAppRouter({
             routes: [
               GoRoute(
                 path: '/heatmap',
-                builder: (context, state) =>
-                    HeatmapPage(profileRepository: profileRepository),
+                builder: (context, state) => HeatmapPage(
+                  repository: heatmapRepo,
+                  apiRepository: liveApi,
+                ),
                 routes: [
                   GoRoute(
                     path: 'prediction',
                     builder: (context, state) => PredictionResultPage(
-                      profileRepository: profileRepository,
-                      predictionRepository: predictionRepository ??
-                        ApiPredictionRepository(
-                          ApiClient(baseUrl: ApiConfig.baseUrl),
-                        ),
+                      observationsRepository: heatmapRepo,
+                      apiRepository: liveApi,
+                      predictionArgs: state.extra is Map
+                          ? Map<String, dynamic>.from(state.extra as Map)
+                          : null,
                     ),
                   ),
                 ],
@@ -233,39 +252,78 @@ GoRouter createAppRouter({
               GoRoute(
                 path: '/hotspots',
                 builder: (context, state) => HotspotsPage(
-                  repository: urbanHeatFeatureRepository,
-                  profileRepository: profileRepository,
+                  repository: urbanHeatRepo,
+                  observationsRepository: heatmapRepo,
+                  apiRepository: liveApi,
                 ),
                 routes: [
                   GoRoute(
                     path: 'area/:gridId',
                     builder: (context, state) {
-                      final gridId = state.pathParameters['gridId'] ?? 'MC-204';
-                      // gridId dari URL diteruskan sebagai data ke halaman detail.
-                      return AreaDetailPage(gridId: gridId);
+                      final pointId = pointIdFromRouteParameter(
+                        state.pathParameters['gridId'],
+                      );
+                      if (pointId == null) {
+                        return const Scaffold(
+                          body: Center(child: Text('A numeric point ID is required.')),
+                        );
+                      }
+                      final extra = state.extra is Map
+                          ? Map<String, dynamic>.from(state.extra as Map)
+                          : null;
+                      return AreaDetailPage(
+                        gridId: '$pointId',
+                        observationsRepository: heatmapRepo,
+                        apiRepository: liveApi,
+                        selectedWeek: extra?['week'] as DateTime?,
+                      );
                     },
                     routes: [
                       GoRoute(
                         path: 'factors',
                         builder: (context, state) {
-                          final gridId =
-                              state.pathParameters['gridId'] ?? 'MC-204';
+                          final pointId = pointIdFromRouteParameter(
+                            state.pathParameters['gridId'],
+                          );
+                          if (pointId == null) {
+                            return const Scaffold(
+                              body: Center(child: Text('A numeric point ID is required.')),
+                            );
+                          }
+                          final extra = state.extra is Map
+                              ? Map<String, dynamic>.from(state.extra as Map)
+                              : null;
                           return ContributingFactorsPage(
-                            gridId: gridId,
-                            repository: urbanHeatFeatureRepository,
-                            profileRepository: profileRepository,
+                            gridId: '$pointId',
+                            repository: urbanHeatRepo,
+                            observationsRepository:
+                                heatmapRepo,
+                            apiRepository: liveApi,
+                            selectedWeek: extra?['week'] as DateTime?,
                           );
                         },
                       ),
                       GoRoute(
                         path: 'mitigation',
                         builder: (context, state) {
-                          final gridId =
-                              state.pathParameters['gridId'] ?? 'MC-204';
+                          final pointId = pointIdFromRouteParameter(
+                            state.pathParameters['gridId'],
+                          );
+                          if (pointId == null) {
+                            return const Scaffold(
+                              body: Center(child: Text('A numeric point ID is required.')),
+                            );
+                          }
+                          final extra = state.extra is Map
+                              ? Map<String, dynamic>.from(state.extra as Map)
+                              : null;
                           return MitigationPage(
-                            gridId: gridId,
-                            repository: urbanHeatFeatureRepository,
-                            profileRepository: profileRepository,
+                            gridId: '$pointId',
+                            repository: urbanHeatRepo,
+                            observationsRepository:
+                                heatmapRepo,
+                            apiRepository: liveApi,
+                            selectedWeek: extra?['week'] as DateTime?,
                           );
                         },
                       ),

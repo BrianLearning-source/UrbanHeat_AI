@@ -8,8 +8,13 @@ import 'package:urbanheat_ai/features/urban_heat/domain/entities/shap_dimension.
 import 'package:urbanheat_ai/features/urban_heat/domain/entities/shap_factor.dart';
 import 'package:urbanheat_ai/features/urban_heat/domain/repositories/urban_heat_repository.dart';
 import 'package:urbanheat_ai/features/urban_heat/presentation/pages/hotspots_page.dart';
-import 'package:urbanheat_ai/features/profile/data/repositories/mock_profile_repository.dart';
+import 'package:urbanheat_ai/shared/widgets/urban_heat_map.dart';
+
+import '../../../support/test_blank_tile_provider.dart';
+
 void main() {
+  setUp(() { UrbanHeatMap.testTileProvider = TestBlankTileProvider(); UrbanHeatMap.testTileUrlTemplate = testBlankTileUrlTemplate; UrbanHeatMap.disableMarkerPulseForTests = true; });
+  tearDown(() { UrbanHeatMap.testTileProvider = null; UrbanHeatMap.testTileUrlTemplate = null; UrbanHeatMap.disableMarkerPulseForTests = false; });
   testWidgets('HotspotsPage renders entities from a successful repository', (
     tester,
   ) async {
@@ -18,13 +23,15 @@ void main() {
         data: [
           Hotspot(
             rank: 1,
-            gridId: 'MC-204',
-            title: 'Central Malang',
-            district: 'Klojen',
-            tag: 'High NDBI / Low NDVI',
+            gridId: '12',
+            title: 'Grid #12',
+            district: 'Kota Malang',
+            tag: 'Above city mean LST',
             temp: 35.1,
-            status: 'POTENTIAL HOTSPOT',
+            status: 'Model 1 predicted LST',
             riskLevel: 'HIGH',
+            latitude: -7.95,
+            longitude: 112.63,
           ),
         ],
         failure: null,
@@ -37,7 +44,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Potential Hotspots'), findsOneWidget);
-    expect(find.text('Arterial Commercial Axis'), findsOneWidget);
+    expect(find.text('Point ID #12'), findsOneWidget);
+    expect(find.text('Above city mean LST'), findsOneWidget);
+    expect(find.text('-7.95000, 112.63000'), findsOneWidget);
   });
 
   testWidgets('HotspotsPage handles a repository failure', (tester) async {

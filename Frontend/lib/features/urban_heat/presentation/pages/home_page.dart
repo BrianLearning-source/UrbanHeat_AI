@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../profile/domain/entities/user_profile.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
@@ -13,67 +14,84 @@ import '../../../../shared/widgets/buttons.dart';
 // import '../../../../shared/widgets/heat_spectrum_bar.dart';
 import '../../../../shared/widgets/info_card.dart';
 import '../../../../shared/widgets/pill_badge.dart';
-import '../../../../shared/widgets/placeholder_image.dart';
 import '../../../../shared/widgets/section_title.dart';
-import '../../domain/repositories/heat_intensity_repository.dart';
-import '../../domain/entities/heat_intensity_summary.dart';
+import '../../../../shared/widgets/urban_heat_map.dart';
+import '../../data/models/urban_heat_api_models.dart';
+import '../../data/repositories/urban_heat_api_repository.dart';
 
-class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.profileRepository, required this.heatIntensityRepository,});
+class HomePage extends StatefulWidget {
+  const HomePage({super.key, required this.userName, this.apiRepository});
 
-  final ProfileRepository profileRepository;
-  final HeatIntensityRepository heatIntensityRepository;
+  final String userName;
+  final UrbanHeatApiRepository? apiRepository;
 
   @override
-  Widget build(BuildContext content) {
-    return StreamBuilder<UserProfile?>(
-      stream: profileRepository.watchProfile(),
-      builder: (context, snapshot) {
-        final profile = snapshot.data;
-        final userName = profile?.name ?? 'User';
-        final avatarUrl = profile?.avatarUrl;
-        return Scaffold(
-          backgroundColor: AppColors.background,
-          body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppTopBar(
-                    avatarUrl: avatarUrl,
-                    onProfileTap: () => context.go('/profile'),
-                  ),
+  State<HomePage> createState() => _HomePageState();
+}
 
-                  Padding(
-                    padding: AppSpacing.screenPaddingH,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SizedBox(height: AppSpacing.xs),
+class _HomePageState extends State<HomePage> {
+  Future<_CityOutlook>? _outlookFuture;
 
-                        _HomeGreetingHeader(userName: userName),
+  @override
+  void initState() {
+    super.initState();
+    if (widget.apiRepository != null) {
+      _outlookFuture = _loadOutlook();
+    }
+  }
 
-                        const SizedBox(height: AppSpacing.md),
-                        const _HeroOutlookCard(),
+  Future<_CityOutlook> _loadOutlook() async {
+    final repository = widget.apiRepository!;
+    final weeks = await repository.availableWeeks();
+    if (weeks.isEmpty) {
+      throw StateError('No week with data for both models is available.');
+    }
+    weeks.sort();
+    final week = weeks.last;
+    final heatmap = await repository.heatmap(week: week);
+    final values = validPredictedLstValues(heatmap.points);
+    final mean = meanPredictedLstC(heatmap.points);
+    return _CityOutlook(
+      week: week,
+      meanLstC: mean,
+      pointCount: values.length,
+      heatmap: heatmap,
+    );
+  }
 
-                        const SizedBox(height: AppSpacing.lg),
-                        _SurfaceHeatIntensityCard(
-                          repository: heatIntensityRepository,
-                        ),
-
-                        const SizedBox(height: AppSpacing.lg),
-                        const _LatestObservationCard(),
-
-                        const SizedBox(height: AppSpacing.lg),
-                        const _QuickActionsSection(),
-
-                        const SizedBox(height: AppSpacing.md),
-                        const _CanopyImpactBanner(),
-                      ],
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const AppTopBar(),
+              Padding(
+                padding: AppSpacing.screenPaddingH,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: AppSpacing.xs),
+                    _HomeGreetingHeader(userName: widget.userName),
+                    const SizedBox(height: AppSpacing.md),
+                    _HeroOutlookCard(outlookFuture: _outlookFuture),
+                    const SizedBox(height: AppSpacing.lg),
+                    const _SurfaceHeatIntensityCard(),
+                    const SizedBox(height: AppSpacing.lg),
+                    _LatestObservationCard(
+                      apiRepository: widget.apiRepository,
+                      outlookFuture: _outlookFuture,
                     ),
-                  ),
-                ],
+                    const SizedBox(height: AppSpacing.lg),
+                    _QuickActionsSection(useLiveApi: widget.apiRepository != null),
+                    const SizedBox(height: AppSpacing.md),
+                    const _CanopyImpactBanner(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -120,7 +138,53 @@ class HomePage extends StatelessWidget {
 //   }
 // }
 
-class _HomeGreetingHeader extends StatefulWidget {
+class _CityOutlook {
+  const _CityOutlook({
+    required this.week,
+    required this.meanLstC,
+    required this.pointCount,
+    this.heatmap,
+  });
+
+  final DateTime week;
+  final double? meanLstC;
+  final int pointCount;
+  final ApiHeatmapData? heatmap;
+}
+
+@visibleForTesting
+List<double> validPredictedLstValues(Iterable<ApiHeatmapPoint> points) => points
+    .map((point) => point.predictedLstC)
+    .whereType<double>()
+    .where((value) => value.isFinite)
+    .toList(growable: false);
+
+@visibleForTesting
+double? meanPredictedLstC(Iterable<ApiHeatmapPoint> points) {
+  final values = validPredictedLstValues(points);
+  if (values.isEmpty) return null;
+  return values.fold<double>(0, (sum, value) => sum + value) / values.length;
+}
+
+String _formatDate(DateTime value) {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${value.day.toString().padLeft(2, '0')} ${months[value.month - 1]} ${value.year}';
+}
+
+class _HomeGreetingHeader extends StatelessWidget {
   const _HomeGreetingHeader({required this.userName});
 
   final String userName;
@@ -229,7 +293,9 @@ class _HomeGreetingHeaderState extends State<_HomeGreetingHeader> {
 }
 
 class _HeroOutlookCard extends StatelessWidget {
-  const _HeroOutlookCard();
+  const _HeroOutlookCard({this.outlookFuture});
+
+  final Future<_CityOutlook>? outlookFuture;
 
   @override
   Widget build(BuildContext context) {
@@ -251,43 +317,103 @@ class _HeroOutlookCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Satellite-based spatial ML predicting surface thermal distribution across Kota Malang.',
+            'Historical weekly hindcast of Model 1 surface temperature across Kota Malang.',
             style: AppTextStyles.body.copyWith(
               color: AppColors.surface.withValues(alpha: 0.8),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          // Illustration placeholder representing spatial nodes
-          const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                '~33.4°C',
-                style: AppTextStyles.tabular(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.surface,
-                ),
+          if (outlookFuture == null)
+            Text(
+              'Connect the backend to load the city-wide model outlook.',
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.surface.withValues(alpha: 0.7),
               ),
-              const SizedBox(width: AppSpacing.sm),
-              const PillBadge(
-                label: 'ESTIMATED',
-                showDot: true,
-                color: AppColors.accent,
-                isDark: true,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Text(
-                'Predicted LST',
-                style: AppTextStyles.caption.copyWith(
-                  color: AppColors.surface.withValues(alpha: 0.7),
-                ),
-              ),
-            ],
-          ),
+            )
+          else
+            FutureBuilder<_CityOutlook>(
+              future: outlookFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return SizedBox(
+                    height: 40,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: AppColors.surface.withValues(alpha: 0.9),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Text(
+                          'Loading city outlook...',
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.surface.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                if (snapshot.hasError || !snapshot.hasData) {
+                  return Text(
+                    'City-wide outlook unavailable.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.surface.withValues(alpha: 0.7),
+                    ),
+                  );
+                }
+                final outlook = snapshot.data!;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          outlook.meanLstC == null
+                              ? 'Unavailable'
+                              : '${outlook.meanLstC!.toStringAsFixed(2)}°C',
+                          style: AppTextStyles.tabular(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.surface,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        const PillBadge(
+                          label: 'MODEL 1',
+                          showDot: true,
+                          color: AppColors.accent,
+                          isDark: true,
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Text(
+                          'Mean predicted LST',
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.surface.withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      outlook.meanLstC == null
+                          ? 'No valid finite Model 1 LST values · data week ${_formatDate(outlook.week)}'
+                          : '${outlook.pointCount} valid grid points · data week ${_formatDate(outlook.week)}',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.surface.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           const SizedBox(height: AppSpacing.md),
           GradientButton(
             label: 'Explore City Heatmap →',
@@ -704,7 +830,10 @@ class _HeatIntensityLegendItem extends StatelessWidget {
 // }
 
 class _LatestObservationCard extends StatelessWidget {
-  const _LatestObservationCard();
+  const _LatestObservationCard({this.apiRepository, this.outlookFuture});
+
+  final UrbanHeatApiRepository? apiRepository;
+  final Future<_CityOutlook>? outlookFuture;
 
   @override
   Widget build(BuildContext context) {
@@ -712,9 +841,38 @@ class _LatestObservationCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionTitle(
-          title: 'Latest Satellite Observation',
+          title: 'Latest Hindcast Grid',
           action: InkWell(
-            onTap: () => context.go('/heatmap/prediction'),
+            onTap: () async {
+              if (outlookFuture == null) return;
+              try {
+                final outlook = await outlookFuture!;
+                final points = outlook.heatmap?.predictedPoints
+                        .where((item) =>
+                            item.pointId > 0 &&
+                            UrbanHeatMap.hasValidCoordinate(
+                              item.latitude,
+                              item.longitude,
+                            ) &&
+                            item.predictedLstC != null)
+                        .toList(growable: false) ??
+                    const <ApiHeatmapPoint>[];
+                final point = points.isEmpty ? null : points.first;
+                if (point == null) return;
+                if (!context.mounted) return;
+                context.go(
+                  '/heatmap/prediction',
+                  extra: {'pointId': point.pointId, 'week': outlook.week},
+                );
+              } catch (_) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('No selected hindcast point is available.'),
+                  ),
+                );
+              }
+            },
             borderRadius: AppSpacing.roundedSm,
             child: Padding(
               padding: const EdgeInsets.symmetric(
@@ -771,7 +929,9 @@ class _LatestObservationCard extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Satellite LST Prediction',
+                                apiRepository == null
+                                    ? 'Model output not connected'
+                                    : 'Model 1 LST · hindcast',
                                 style: AppTextStyles.caption.copyWith(
                                   color: AppColors.textSecondary,
                                 ),
@@ -786,7 +946,7 @@ class _LatestObservationCard extends StatelessWidget {
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Text(
-                    'Confidence:\n94%',
+                    'Confidence:\nNot reported',
                     textAlign: TextAlign.end,
                     style: AppTextStyles.tabular(
                       fontSize: 12,
@@ -797,62 +957,117 @@ class _LatestObservationCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              PlaceholderImage(
-                height: 140,
-                icon: Icons.map_outlined,
-                overlay: Stack(
-                  children: [
-                    Positioned(
-                      top: AppSpacing.sm,
-                      left: AppSpacing.sm,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: AppSpacing.xs,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.8),
-                          borderRadius: AppSpacing.roundedFull,
-                        ),
-                        child: Text(
-                          'Kota Malang Study Area',
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.surface,
-                            fontWeight: FontWeight.w600,
+              if (outlookFuture == null)
+                Container(
+                  height: 140,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: AppSpacing.roundedSm,
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    'Backend not connected.',
+                    style: AppTextStyles.caption,
+                  ),
+                )
+              else
+                FutureBuilder<_CityOutlook>(
+                  future: outlookFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const SizedBox(
+                        height: 140,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    if (snapshot.hasError || !snapshot.hasData) {
+                      return SizedBox(
+                        height: 140,
+                        child: Center(
+                          child: Text(
+                            'No hindcast grid available.',
+                            style: AppTextStyles.caption,
                           ),
                         ),
-                      ),
-                    ),
-                    Positioned(
-                      bottom: AppSpacing.sm,
-                      right: AppSpacing.sm,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.sm,
-                          vertical: AppSpacing.xs,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.8),
-                          borderRadius: AppSpacing.roundedSm,
-                        ),
-                        child: Text(
-                          "Malang S 7°56'38\" E 112°37'12\"",
-                          style: AppTextStyles.tabular(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.surface,
+                      );
+                    }
+                    final heatmap = snapshot.data!.heatmap;
+                    final points = heatmap?.predictedPoints
+                        .where((item) =>
+                            item.predictedLstC != null &&
+                            UrbanHeatMap.hasValidCoordinate(
+                              item.latitude,
+                              item.longitude,
+                            ))
+                        .toList(growable: false) ??
+                        const <ApiHeatmapPoint>[];
+                    if (points.isEmpty) {
+                      return SizedBox(
+                        height: 140,
+                        child: Center(
+                          child: Text(
+                            'No valid grid coordinates or Model 1 values.',
+                            style: AppTextStyles.caption,
+                            textAlign: TextAlign.center,
                           ),
                         ),
-                      ),
-                    ),
-                  ],
+                      );
+                    }
+                    final point = points.first;
+                    final samples = buildHeatSurfaceSamples(
+                      points,
+                      (item) => item.predictedLstC,
+                    );
+                    return UrbanHeatMap(
+                      height: 140,
+                      initialCenter: LatLng(point.latitude, point.longitude),
+                      initialZoom: 11,
+                      heatSurfaceSamples: samples,
+                      showHeatSurface: samples.length >= 2,
+                      colorScaleLabel: 'Model 1 predicted LST (°C)',
+                      markers: [
+                        UrbanHeatMapMarker(
+                          point: LatLng(point.latitude, point.longitude),
+                          label: '#',
+                          title: 'Grid #${point.pointId}',
+                          description:
+                              'Model 1 predicted LST: ${point.predictedLstC?.toStringAsFixed(2) ?? 'N/A'} °C',
+                          value: point.predictedLstC,
+                        ),
+                      ],
+                      emptyMessage: 'No valid hindcast grid is available.',
+                    );
+                  },
                 ),
-              ),
               const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: Row(
+              if (outlookFuture == null)
+                Text(
+                  'No selected grid.',
+                  style: AppTextStyles.caption,
+                )
+              else
+                FutureBuilder<_CityOutlook>(
+                  future: outlookFuture,
+                  builder: (context, snapshot) {
+                    final data = snapshot.data;
+                    final points = data?.heatmap?.predictedPoints
+                        .where((item) =>
+                            item.predictedLstC != null &&
+                            UrbanHeatMap.hasValidCoordinate(
+                              item.latitude,
+                              item.longitude,
+                            ))
+                        .toList(growable: false) ??
+                        const <ApiHeatmapPoint>[];
+                    final point = points.isEmpty ? null : points.first;
+                    if (point == null) {
+                      return Text(
+                        'No selected grid.',
+                        style: AppTextStyles.caption,
+                      );
+                    }
+                    return Row(
                       children: [
                         const Icon(
                           Icons.location_on_outlined,
@@ -862,26 +1077,18 @@ class _LatestObservationCard extends StatelessWidget {
                         const SizedBox(width: AppSpacing.xs),
                         Expanded(
                           child: Text(
-                            'Kota Malang Study Area',
+                            'Grid #${point.pointId} · ${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}',
                             style: AppTextStyles.body.copyWith(
                               fontWeight: FontWeight.w600,
                             ),
                             overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
+                            maxLines: 2,
                           ),
                         ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    'City-wide Grid',
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
+                    );
+                  },
+                ),
             ],
           ),
         ),
@@ -891,7 +1098,9 @@ class _LatestObservationCard extends StatelessWidget {
 }
 
 class _QuickActionsSection extends StatelessWidget {
-  const _QuickActionsSection();
+  const _QuickActionsSection({required this.useLiveApi});
+
+  final bool useLiveApi;
 
   @override
   Widget build(BuildContext context) {
@@ -900,14 +1109,12 @@ class _QuickActionsSection extends StatelessWidget {
       children: [
         const SectionTitle(title: 'Quick Actions'),
         const SizedBox(height: AppSpacing.xs),
-
         _QuickActionTile(
           icon: Icons.map_outlined,
           title: 'City Heatmap',
           subtitle: 'Explore predicted LST across Kota Malang.',
           onTap: () => context.go('/heatmap'),
         ),
-
         const SizedBox(height: AppSpacing.xs),
         _QuickActionTile(
           icon: Icons.local_fire_department_outlined,
@@ -915,15 +1122,17 @@ class _QuickActionsSection extends StatelessWidget {
           subtitle: 'View high heat intensity areas.',
           onTap: () => context.go('/hotspots'),
         ),
-
         const SizedBox(height: AppSpacing.xs),
         _QuickActionTile(
           icon: Icons.grid_view_rounded,
           title: 'Area Detail',
-          subtitle: 'Inspect selected grid & indicators.',
-          onTap: () => context.go('/hotspots/area/MC-204'),
+          subtitle: useLiveApi
+              ? 'Choose a live grid point from Potential Hotspots.'
+              : 'Inspect selected grid & indicators.',
+          onTap: () => context.go(
+            useLiveApi ? '/hotspots' : '/hotspots/area/MC-204',
+          ),
         ),
-
         const SizedBox(height: AppSpacing.xs),
         _QuickActionTile(
           icon: Icons.event_note_rounded,

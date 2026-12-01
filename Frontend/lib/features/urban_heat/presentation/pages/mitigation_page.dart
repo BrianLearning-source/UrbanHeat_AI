@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -11,18 +12,26 @@ import '../../domain/repositories/urban_heat_repository.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
 import '../../../../shared/widgets/buttons.dart';
 import '../../../../shared/widgets/info_card.dart';
-import '../../../../shared/widgets/placeholder_image.dart';
+import '../../../../shared/widgets/section_title.dart';
+import '../../../../shared/widgets/urban_heat_map.dart';
+import '../../data/repositories/supabase_heatmap_repository.dart';
+import '../../data/repositories/urban_heat_api_repository.dart';
+import '../../data/models/urban_heat_api_models.dart';
 
 class MitigationPage extends StatefulWidget {
   final String gridId;
   final UrbanHeatRepository repository;
-  final ProfileRepository profileRepository;
+  final HeatmapObservationRepository? observationsRepository;
+  final UrbanHeatApiRepository? apiRepository;
+  final DateTime? selectedWeek;
 
   const MitigationPage({
     super.key,
     required this.gridId,
     required this.repository,
-    required this.profileRepository,
+    this.observationsRepository,
+    this.apiRepository,
+    this.selectedWeek,
   });
 
   @override
@@ -34,13 +43,56 @@ class _MitigationPageState extends State<MitigationPage> {
   List<Mitigation> _mitigations = const [];
   bool _loading = true;
   bool _failed = false;
+  Future<_LiveMitigationData>? _liveFuture;
+  Future<List<Mitigation>>? _mitigationsFuture;
 
   @override
   void initState() {
     super.initState();
-    _profileStream = widget.profileRepository.watchProfile();
+    if (widget.apiRepository != null) {
+      _liveFuture = _loadLive();
+      _mitigationsFuture = widget.apiRepository!
+          .getMitigations(widget.gridId)
+          .then((result) => result.data ?? const <Mitigation>[]);
+    } else {
+      _loadMitigations();
+    }
+  }
 
-    _loadMitigations();
+  Future<_LiveMitigationData> _loadLive() async {
+    final repository = widget.apiRepository!;
+    final pointId = int.tryParse(widget.gridId);
+    if (pointId == null) {
+      throw StateError('Grid ${widget.gridId} cannot be resolved to a point ID.');
+    }
+    final weeks = await repository.availableWeeks();
+    var week = widget.selectedWeek;
+    if (week == null) {
+      weeks.sort();
+      if (weeks.isEmpty) {
+        throw StateError('No week with data for both models is available.');
+      }
+      week = weeks.last;
+    }
+    if (week.weekday != DateTime.monday) {
+      throw StateError('Selected week must be a Monday.');
+    }
+    final selectedWeek = week;
+    if (weeks.isNotEmpty && !weeks.any((item) =>
+        item.year == selectedWeek.year &&
+        item.month == selectedWeek.month &&
+        item.day == selectedWeek.day)) {
+      throw StateError('Selected Monday $selectedWeek is not in the available shared weeks.');
+    }
+    final prediction = await repository.predict(
+      pointId: pointId,
+      weekStart: week,
+    );
+    return _LiveMitigationData(
+      prediction: prediction,
+      mitigations: const [],
+      failure: null,
+    );
   }
 
   Future<void> _loadMitigations() async {
@@ -56,6 +108,7 @@ class _MitigationPageState extends State<MitigationPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.apiRepository != null) return _buildLive(context);
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -83,7 +136,15 @@ class _MitigationPageState extends State<MitigationPage> {
                     const SizedBox(height: AppSpacing.md),
                     const _MitigationInfoNotice(),
                     const SizedBox(height: AppSpacing.md),
-                    const _MitigationStatsRow(),
+                    const SectionTitle(title: 'Area Context'),
+                    const SizedBox(height: AppSpacing.xs),
+                    UrbanHeatMap(
+                      observationsRepository: widget.observationsRepository,
+                      height: 280,
+                      infoMessage: 'Historical observation context only. Recommendations are proposed options, not implemented or geographically located interventions.',
+                      emptyMessage:
+                          'Grid ${widget.gridId} has no verified coordinate or polygon mapping. Recommendations are not mapped to intervention locations.',
+                    ),
                     const SizedBox(height: AppSpacing.lg),
                     if (_loading)
                       const Center(child: CircularProgressIndicator())
@@ -98,13 +159,14 @@ class _MitigationPageState extends State<MitigationPage> {
                       ),
                     const SizedBox(height: AppSpacing.md),
                     DarkButton(
-                      label: 'Export Planning Summary (PDF)',
+                      label: 'PDF export unavailable',
                       icon: Icons.picture_as_pdf_outlined,
                       onPressed: () {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Coming soon'),
-                            duration: Duration(seconds: 2),
+                            content: Text(
+                              'PDF export is not implemented in this app.',
+                            ),
                           ),
                         );
                       },
@@ -114,6 +176,161 @@ class _MitigationPageState extends State<MitigationPage> {
                       label: 'Back to Heatmap',
                       icon: Icons.map_outlined,
                       onPressed: () => context.go('/heatmap'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLive(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const AppTopBar(),
+              Padding(
+                padding: AppSpacing.screenPaddingH,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SizedBox(height: AppSpacing.xs),
+                    _buildHeader(context),
+                    const SizedBox(height: AppSpacing.md),
+                    const _MitigationInfoNotice(),
+                    const SizedBox(height: AppSpacing.md),
+                    FutureBuilder<List<Mitigation>>(
+                      future: _mitigationsFuture,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const SizedBox(
+                            height: 56,
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        }
+                        if (snapshot.hasError ||
+                            !snapshot.hasData ||
+                            snapshot.data!.isEmpty) {
+                          return const Text(
+                            'No general planning recommendations are available.',
+                          );
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'General Planning Options',
+                              style: AppTextStyles.sectionTitle,
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            for (final item in snapshot.data!)
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: AppSpacing.md,
+                                ),
+                                child: _MitigationItemCard(item: item),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    FutureBuilder<_LiveMitigationData>(
+                      future: _liveFuture,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        if (snapshot.hasError ||
+                            !snapshot.hasData ||
+                            snapshot.data!.failure != null) {
+                          return const Text(
+                            'Unable to load mitigation recommendations.',
+                          );
+                        }
+                        final data = snapshot.data!;
+                        final prediction = data.prediction;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Area Context',
+                              style: AppTextStyles.sectionTitle,
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            UrbanHeatMap(
+                              markers: [
+                                if (prediction.latitude != null &&
+                                    prediction.longitude != null)
+                                  UrbanHeatMapMarker(
+                                    point: LatLng(
+                                      prediction.latitude!,
+                                      prediction.longitude!,
+                                    ),
+                                    label: '#',
+                                    title: 'Grid #${widget.gridId}',
+                                    description: 'Model 1 predicted LST: '
+                                        '${prediction.model1.valueC?.toStringAsFixed(2) ?? 'N/A'} °C',
+                                    color: AppColors.accent,
+                                    value: prediction.model1.valueC,
+                                  ),
+                              ],
+                              height: 280,
+                              showHeatSurface: false,
+                              colorScaleLabel: 'Model 1 predicted LST (°C)',
+                              infoMessage: 'The marker is the real grid '
+                                  'associated with these recommendations.',
+                              emptyMessage: 'No coordinate was returned for '
+                                  'grid ${widget.gridId}.',
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            InfoCard(
+                              padding: const EdgeInsets.all(AppSpacing.sm),
+                              child: Text(
+                                'Model 1 LST for this grid: '
+                                '${prediction.model1.valueC?.toStringAsFixed(2) ?? 'N/A'} °C · '
+                                'Model 2 anomaly: '
+                                '${prediction.model2.valueC?.toStringAsFixed(2) ?? 'N/A'} °C. '
+                                'No relief amount is claimed.',
+                                style: AppTextStyles.caption,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            const SizedBox(height: AppSpacing.md),
+                            DarkButton(
+                              label: 'PDF export unavailable',
+                              icon: Icons.picture_as_pdf_outlined,
+                              onPressed: () {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'PDF export is not implemented in this app.',
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            SoftButton(
+                              label: 'Back to Heatmap',
+                              icon: Icons.map_outlined,
+                              onPressed: () => context.go('/heatmap'),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -171,6 +388,18 @@ class _MitigationPageState extends State<MitigationPage> {
   }
 }
 
+class _LiveMitigationData {
+  const _LiveMitigationData({
+    required this.prediction,
+    required this.mitigations,
+    this.failure,
+  });
+
+  final ApiPrediction prediction;
+  final List<Mitigation> mitigations;
+  final Object? failure;
+}
+
 class _MitigationInfoNotice extends StatelessWidget {
   const _MitigationInfoNotice();
 
@@ -208,7 +437,7 @@ class _MitigationInfoNotice extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'These points serve as supporting environmental knowledge and planning references based on satellite environmental indicators, not automated administrative decisions.',
+                  'Recommendations are proposed planning options only. They are not confirmed as implemented, not mapped to locations, and no temperature relief is claimed.',
                   style: AppTextStyles.caption.copyWith(
                     color: AppColors.primary,
                   ),
@@ -218,100 +447,6 @@ class _MitigationInfoNotice extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _MitigationStatsRow extends StatelessWidget {
-  const _MitigationStatsRow();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: InfoCard(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Monitored City Sectors',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      '5',
-                      style: AppTextStyles.tabular(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.accent,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      'Districts (Kota Malang)',
-                      style: AppTextStyles.caption.copyWith(
-                        color: AppColors.primary,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: AppSpacing.xs),
-        Expanded(
-          child: InfoCard(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Potential Thermal Relief',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      '-1.0° to\n-1.8°C',
-                      style: AppTextStyles.tabular(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.mitigation,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Text(
-                      'Relief',
-                      style: AppTextStyles.caption.copyWith(
-                        color: AppColors.mitigation,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -384,7 +519,7 @@ class _MitigationItemCard extends StatelessWidget {
               const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Text(
-                  'Impact: ${item.impact}',
+                  'Indicative impact: ${item.impact} (not measured)',
                   style: AppTextStyles.caption.copyWith(
                     color: AppColors.mitigation,
                     fontWeight: FontWeight.w600,
@@ -399,85 +534,37 @@ class _MitigationItemCard extends StatelessWidget {
             style: AppTextStyles.body.copyWith(color: AppColors.primary),
           ),
           const SizedBox(height: AppSpacing.sm),
-          if (isGreening)
-            const PlaceholderImage(
-              height: 110,
-              icon: Icons.forest_outlined,
-              label: 'Simulated tree canopy corridor intervention',
-            )
-          else if (isRoofing)
-            const PlaceholderImage(
-              height: 110,
-              icon: Icons.roofing_outlined,
-              label: 'Albedo increase: 0.15 → 0.65 · Cool Roofs',
-            )
-          else
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: AppSpacing.roundedSm,
-                border: Border.all(color: AppColors.border, width: 1),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Baseline NDBI Index',
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          '0.34 (High Built-Up)',
-                          style: AppTextStyles.tabular(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.heatHigh,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  const Icon(
-                    Icons.arrow_forward_rounded,
-                    color: AppColors.textSecondary,
-                    size: AppSpacing.md,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          'Target Surface Heat Index',
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textSecondary,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          '-1.2°C Moderated',
-                          style: AppTextStyles.tabular(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.mitigation,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              borderRadius: AppSpacing.roundedSm,
+              border: Border.all(color: AppColors.border, width: 1),
             ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  isGreening
+                      ? Icons.park_outlined
+                      : isRoofing
+                      ? Icons.roofing_outlined
+                      : Icons.assignment_outlined,
+                  color: AppColors.textSecondary,
+                  size: AppSpacing.md,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    'Proposed option · ${item.badge}. No implementation status or geographic placement is available.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: AppSpacing.sm),
           Theme(
             data: ThemeData(dividerColor: Colors.transparent),

@@ -4,8 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:urbanheat_ai/features/urban_heat/data/models/heatmap_observation.dart';
 import 'package:urbanheat_ai/features/urban_heat/data/repositories/supabase_heatmap_repository.dart';
 import 'package:urbanheat_ai/features/urban_heat/presentation/pages/heatmap_page.dart';
+import 'package:urbanheat_ai/shared/widgets/urban_heat_map.dart';
+
+import '../../../support/test_blank_tile_provider.dart';
 
 void main() {
+  setUp(() { UrbanHeatMap.testTileProvider = TestBlankTileProvider(); UrbanHeatMap.testTileUrlTemplate = testBlankTileUrlTemplate; });
+  tearDown(() { UrbanHeatMap.testTileProvider = null; UrbanHeatMap.testTileUrlTemplate = null; });
   testWidgets('shows an honest point map for stored Supabase observations', (
     tester,
   ) async {
@@ -28,7 +33,7 @@ void main() {
     expect(find.byType(FlutterMap), findsOneWidget);
     expect(find.text('Stored observation points'), findsOneWidget);
     expect(
-      find.text('Relative numeric lst value (unit unknown)'),
+      find.text('Stored numeric lst value (unit unknown)'),
       findsOneWidget,
     );
     expect(find.text('31.70 (unit unknown)'), findsOneWidget);
@@ -41,7 +46,7 @@ void main() {
     expect(find.textContaining('°C'), findsNothing);
   });
 
-  testWidgets('shows an explicit empty state when no rows are available', (
+  testWidgets('keeps the geographic base map when no rows are available', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -50,9 +55,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('No mappable observations'), findsOneWidget);
+    expect(
+      find.textContaining('No rows with a valid date, coordinate'),
+      findsOneWidget,
+    );
     expect(find.textContaining('malang_climate_pilot'), findsOneWidget);
-    expect(find.byType(FlutterMap), findsNothing);
+    expect(find.byType(FlutterMap), findsOneWidget);
   });
 }
 

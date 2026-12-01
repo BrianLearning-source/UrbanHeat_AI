@@ -1,10 +1,5 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:go_router/go_router.dart';
-import 'package:latlong2/latlong.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -12,13 +7,19 @@ import '../../../../app/theme/app_text_styles.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
 import '../../../../shared/widgets/buttons.dart';
 import '../../../../shared/widgets/info_card.dart';
+import '../../../../shared/widgets/urban_heat_map.dart';
 import '../../data/models/heatmap_observation.dart';
+import '../../data/models/urban_heat_api_models.dart';
 import '../../data/repositories/supabase_heatmap_repository.dart';
-import '../../../profile/domain/entities/user_profile.dart';
-import '../../../profile/domain/repositories/profile_repository.dart';
+import '../../data/repositories/urban_heat_api_repository.dart';
+
+enum ApiHeatLayer { lst, anomaly }
 
 class HeatmapPage extends StatefulWidget {
-  const HeatmapPage({super.key, required this.profileRepository,});
+  const HeatmapPage({super.key, this.repository, this.apiRepository});
+
+  final HeatmapObservationRepository? repository;
+  final UrbanHeatApiRepository? apiRepository;
 
   final ProfileRepository profileRepository;
   @override
@@ -27,32 +28,86 @@ class HeatmapPage extends StatefulWidget {
 
 class _HeatmapPageState extends State<HeatmapPage> {
   late Future<List<HeatmapObservation>> _observationsFuture;
-  late final Stream<UserProfile?> _profileStream;
+  Future<ApiHeatmapData?>? _apiFuture;
+  List<DateTime> _apiWeeks = const [];
+  DateTime? _selectedWeek;
+  ApiHeatLayer _apiLayer = ApiHeatLayer.lst;
+  int? _selectedApiPointId;
   String? _selectedDate;
   int? _selectedObservationId;
+  ApiHeatmapData? _lastApiData;
+  Object? _apiError;
+  bool _apiLoading = false;
 
   @override
   void initState() {
     super.initState();
-    _profileStream = widget.profileRepository.watchProfile();
-    _observationsFuture = _loadObservations();
+    if (widget.apiRepository != null) {
+      _apiFuture = _loadApiHeatmap();
+    } else {
+      _observationsFuture = _loadObservations();
+    }
   }
 
   void _retry() {
+    final repository = widget.repository;
+    if (repository is CachedHeatmapObservationRepository) {
+      repository.invalidate();
+    }
     setState(() {
       _observationsFuture = _loadObservations();
+      if (widget.apiRepository != null) _apiFuture = _loadApiHeatmap();
     });
   }
 
   Future<List<HeatmapObservation>> _loadObservations() async {
-    final repository =
-        widget.repository ??
-        SupabaseHeatmapRepository(Supabase.instance.client);
+    final repository = widget.repository;
+    if (repository == null) {
+      throw StateError('HeatmapObservationRepository is required');
+    }
     return repository.getObservations();
+  }
+
+  Future<ApiHeatmapData?> _loadApiHeatmap() async {
+    final repository = widget.apiRepository;
+    if (repository == null) return null;
+    setState(() => _apiLoading = true);
+    try {
+      if (_apiWeeks.isEmpty) {
+        _apiWeeks = await repository.availableWeeks();
+        if (_apiWeeks.isNotEmpty) _apiWeeks.sort();
+      }
+      if (_apiWeeks.isEmpty) {
+        throw StateError('No weeks with data for both models are available.');
+      }
+      _selectedWeek ??= _apiWeeks.last;
+      final data = await repository.heatmap(week: _selectedWeek!);
+      _lastApiData = data;
+      _apiError = null;
+      return data;
+    } catch (error) {
+      _apiError = error;
+      return null;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _apiLoading = false;
+        });
+      }
+    }
+  }
+
+  void _selectWeek(DateTime week) {
+    setState(() {
+      _selectedWeek = week;
+      _selectedApiPointId = null;
+      _apiFuture = _loadApiHeatmap();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final apiRepository = widget.apiRepository;
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -74,37 +129,69 @@ class _HeatmapPageState extends State<HeatmapPage> {
                     Text('City Heatmap', style: AppTextStyles.pageTitle),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      'Point-based map of stored observations in Kota Malang. '
-                      'Marker colors compare the numeric lst values; the '
-                      'value unit and source provenance are unverified.',
+                      apiRepository == null
+                          ? 'Recorded observation locations. The surface is '
+                              'IDW-interpolated from stored lst values; '
+                              'its units and measurement provenance are unverified.'
+                          : 'Model outputs on the real Kota Malang grid. '
+                              'Model 1 shows absolute LST (°C); Model 2 shows an '
+                              'independent spatial anomaly (°C).',
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.lg),
-                    FutureBuilder<List<HeatmapObservation>>(
-                      future: _observationsFuture,
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return _buildLoadingState();
-                        }
-                        if (snapshot.hasError) {
-                          return _buildErrorState(snapshot.error!);
-                        }
-
-                        final observations = snapshot.data ?? const [];
-                        if (observations.isEmpty) {
-                          return _buildEmptyState();
-                        }
-                        return _buildHeatmap(observations);
-                      },
-                    ),
+                    if (apiRepository == null)
+                      FutureBuilder<List<HeatmapObservation>>(
+                        future: _observationsFuture,
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            return _buildLoadingState();
+                          }
+                          if (snapshot.hasError) {
+                            return _buildErrorState(snapshot.error!);
+                          }
+                          final observations = snapshot.data ?? const [];
+                          if (observations.isEmpty) {
+                            return _buildEmptyState();
+                          }
+                          return _buildHeatmap(observations);
+                        },
+                      )
+                    else
+                      FutureBuilder<ApiHeatmapData?>(
+                        future: _apiFuture,
+                        builder: (context, snapshot) {
+                          if (_apiLoading ||
+                              snapshot.connectionState ==
+                                  ConnectionState.waiting) {
+                            return _buildApiLoading();
+                          }
+                          if (_apiError != null || snapshot.hasError) {
+                            return _buildApiError(
+                              _apiError ?? snapshot.error!,
+                            );
+                          }
+                          final data = snapshot.data ?? _lastApiData;
+                          if (data == null || data.predictedPoints.isEmpty) {
+                            return _buildApiEmpty(data);
+                          }
+                          return _buildApiHeatmap(data);
+                        },
+                      ),
                     const SizedBox(height: AppSpacing.lg),
                     SoftButton(
                       label: 'Simulasi Prediksi Mikro-klimat',
                       icon: Icons.analytics_outlined,
-                      onPressed: () => context.go('/heatmap/prediction'),
+                      onPressed: () => context.go(
+                        '/heatmap/prediction',
+                        extra: {
+                          'pointId': _selectedApiPointId ??
+                              _lastApiData?.predictedPoints.first.pointId,
+                          'week': _selectedWeek,
+                        },
+                      ),
                     ),
                   ],
                 ),
@@ -116,82 +203,241 @@ class _HeatmapPageState extends State<HeatmapPage> {
     );
   }
 
-  Widget _buildLoadingState() {
+  Widget _buildApiLoading() => UrbanHeatMap(
+        height: 360,
+        isLoading: true,
+        emptyMessage: 'No model output is available for the selected week.',
+      );
+
+  Widget _buildApiError(Object error) => UrbanHeatMap(
+        height: 360,
+        error: error,
+        onRetry: _retry,
+        emptyMessage: 'No model output is available for the selected week.',
+      );
+
+  Widget _buildApiEmpty(ApiHeatmapData? data) => UrbanHeatMap(
+        height: 360,
+        emptyMessage: data == null
+            ? 'The backend did not return heatmap data.'
+            : 'No grid point has a model output for ${_formatApiDate(data.week)}. '
+                'Missing values are not filled with estimates.',
+      );
+
+  Widget _buildApiHeatmap(ApiHeatmapData data) {
+    final week = _selectedWeek ?? data.week ?? DateTime.now();
+    final isAnomaly = _apiLayer == ApiHeatLayer.anomaly;
+    final observations = _apiObservations(data, week);
+    final heatSurfaceSamples = buildHeatSurfaceSamples(
+      data.points,
+      isAnomaly
+          ? (point) => point.predictedAnomalyC
+          : (point) => point.predictedLstC,
+    );
+    if (observations.isEmpty) return _buildApiEmpty(data);
+    final selected = observations.firstWhere(
+      (item) => item.id == _selectedApiPointId,
+      orElse: () => observations.first,
+    );
+    final apiPoint = data.points.firstWhere(
+      (point) => point.pointId == selected.id,
+      orElse: () => data.points.first,
+    );
+    final missing = data.gridPoints - data.predictedPoints.length;
+    final mapHeight = (MediaQuery.sizeOf(context).height * 0.48).clamp(
+      280.0,
+      420.0,
+    );
     return InfoCard(
-      child: SizedBox(
-        height: 280,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      padding: AppSpacing.cardPaddingAll,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              const CircularProgressIndicator(color: AppColors.accent),
-              const SizedBox(height: AppSpacing.md),
+              const Icon(
+                Icons.location_on_outlined,
+                color: AppColors.accent,
+                size: 21,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  'Model output on grid points',
+                  style: AppTextStyles.sectionTitle,
+                ),
+              ),
               Text(
-                'Loading observations...',
-                style: AppTextStyles.body.copyWith(
+                '${observations.length} points',
+                style: AppTextStyles.caption.copyWith(
                   color: AppColors.textSecondary,
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildErrorState(Object error) {
-    return InfoCard(
-      child: Column(
-        children: [
-          const Icon(
-            Icons.cloud_off_outlined,
-            size: 36,
-            color: AppColors.heatHigh,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            'Unable to load heatmap data',
-            style: AppTextStyles.sectionTitle,
-          ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            error.toString(),
-            textAlign: TextAlign.center,
+            'Target week (Monday)',
             style: AppTextStyles.caption.copyWith(
               color: AppColors.textSecondary,
             ),
           ),
+          DropdownButton<DateTime>(
+            isExpanded: true,
+            value: week,
+            items: [
+              for (final item in _apiWeeks)
+                DropdownMenuItem(
+                  value: item,
+                  child: Text(_formatApiDate(item), style: AppTextStyles.body),
+                ),
+            ],
+            onChanged: (value) {
+              if (value != null) _selectWeek(value);
+            },
+          ),
+          Wrap(
+            spacing: AppSpacing.xs,
+            children: [
+              ChoiceChip(
+                label: const Text('Model 1 · LST (°C)'),
+                selected: !isAnomaly,
+                onSelected: (_) =>
+                    setState(() => _apiLayer = ApiHeatLayer.lst),
+              ),
+              ChoiceChip(
+                label: const Text('Model 2 · anomaly (°C)'),
+                selected: isAnomaly,
+                onSelected: (_) =>
+                    setState(() => _apiLayer = ApiHeatLayer.anomaly),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          UrbanHeatMap(
+            key: ValueKey('${_formatApiDate(week)}-${_apiLayer.name}'),
+            observations: observations,
+            heatSurfaceSamples: heatSurfaceSamples,
+            height: mapHeight,
+            selectedObservationId: selected.id,
+            onObservationSelected: (observation) {
+              setState(() => _selectedApiPointId = observation.id);
+            },
+            colorScaleLabel: isAnomaly
+                ? 'Model 2 spatial anomaly (°C), independent layer'
+                : 'Model 1 predicted LST (°C)',
+            surfaceDescription: isAnomaly
+                ? 'Estimated anomaly surface from Model 2 grid outputs; values are relative to the city weekly mean, not absolute temperature.'
+                : 'Estimated LST surface from Model 1 grid outputs; values are model predictions, not observations.',
+            selectedLocationInfo: Container(
+              padding: AppSpacing.cardPaddingAll,
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: AppSpacing.roundedSm,
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Grid point #${apiPoint.pointId}',
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  _observationDetail(
+                    'Target week',
+                    _formatApiDate(week),
+                  ),
+                  _observationDetail(
+                    'Model 1 LST',
+                    apiPoint.predictedLstC?.toStringAsFixed(2) ??
+                        'Not available (${apiPoint.lstStatus})',
+                  ),
+                  _observationDetail(
+                    'Model 2 anomaly',
+                    apiPoint.predictedAnomalyC?.toStringAsFixed(2) ??
+                        'Not available (${apiPoint.anomalyStatus})',
+                  ),
+                  _observationDetail(
+                    'Historical observed LST',
+                    apiPoint.observedLstC?.toStringAsFixed(2) ?? 'Not available',
+                  ),
+                  _observationDetail(
+                    'Coordinates',
+                    '${apiPoint.latitude.toStringAsFixed(5)}, '
+                        '${apiPoint.longitude.toStringAsFixed(5)}',
+                  ),
+                  _observationDetail(
+                    'Record type',
+                    'Model prediction; observed LST shown separately when available',
+                  ),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: AppSpacing.md),
-          OutlinedButton.icon(
-            onPressed: _retry,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Retry'),
+          Text(
+            'Data status: ${observations.length} of ${data.gridPoints} grid points '
+            'have a value for the selected layer; $missing have no output for at '
+            'least one model and are not filled with estimates. ${data.warnings.join(' ')}',
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.textSecondary,
+            ),
           ),
         ],
       ),
     );
   }
 
+  List<HeatmapObservation> _apiObservations(
+    ApiHeatmapData data,
+    DateTime week,
+  ) {
+    final anomaly = _apiLayer == ApiHeatLayer.anomaly;
+    return data.points
+        .where(
+          (point) => anomaly
+              ? point.predictedAnomalyC != null
+              : point.predictedLstC != null,
+        )
+        .map(
+          (point) => HeatmapObservation(
+            id: point.pointId,
+            date: week,
+            latitude: point.latitude,
+            longitude: point.longitude,
+            lst: (anomaly
+                    ? point.predictedAnomalyC
+                    : point.predictedLstC) ??
+                0,
+          ),
+        )
+        .toList();
+  }
+
+  Widget _buildLoadingState() {
+    return UrbanHeatMap(
+      height: 360,
+      isLoading: true,
+      emptyMessage: 'No valid recorded observation locations are available.',
+    );
+  }
+
+  Widget _buildErrorState(Object error) {
+    return UrbanHeatMap(
+      height: 360,
+      error: error,
+      onRetry: _retry,
+      emptyMessage: 'No valid recorded observation locations are available.',
+    );
+  }
+
   Widget _buildEmptyState() {
-    return InfoCard(
-      child: Column(
-        children: [
-          const Icon(
-            Icons.location_searching_rounded,
-            size: 36,
-            color: AppColors.textSecondary,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text('No mappable observations', style: AppTextStyles.sectionTitle),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            'No rows with a valid date, coordinate, and numeric lst value are '
-            'available from malang_climate_pilot.',
-            textAlign: TextAlign.center,
-            style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
-          ),
-        ],
-      ),
+    return UrbanHeatMap(
+      height: 360,
+      emptyMessage: 'No rows with a valid date, coordinate, and numeric lst value are available from malang_climate_pilot.',
     );
   }
 
@@ -209,12 +455,6 @@ class _HeatmapPageState extends State<HeatmapPage> {
       (observation) => observation.id == _selectedObservationId,
       orElse: () => dateObservations.first,
     );
-    final minimumLst = dateObservations
-        .map((observation) => observation.lst)
-        .reduce(math.min);
-    final maximumLst = dateObservations
-        .map((observation) => observation.lst)
-        .reduce(math.max);
     final earliestDate = dates.last;
     final latestDate = dates.first;
     final mapHeight = (MediaQuery.sizeOf(context).height * 0.48).clamp(
@@ -275,195 +515,80 @@ class _HeatmapPageState extends State<HeatmapPage> {
             },
           ),
           const SizedBox(height: AppSpacing.xs),
-          ClipRRect(
-            borderRadius: AppSpacing.roundedSm,
-            child: SizedBox(
-              height: mapHeight,
-              child: FlutterMap(
-                key: ValueKey(selectedDate),
-                options: MapOptions(
-                  initialCameraFit: CameraFit.bounds(
-                    bounds: _boundsFor(dateObservations),
-                    padding: const EdgeInsets.all(36),
-                  ),
-                ),
+          UrbanHeatMap(
+            key: ValueKey(selectedDate),
+            observations: dateObservations,
+            height: mapHeight,
+            selectedObservationId: selectedObservation.id,
+            onObservationSelected: (observation) {
+              setState(() {
+                _selectedObservationId = observation.id;
+              });
+            },
+            selectedLocationInfo: Container(
+              padding: AppSpacing.cardPaddingAll,
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: AppSpacing.roundedSm,
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.example.urbanheat_ai',
+                  Text(
+                    'Selected observation',
+                    style: AppTextStyles.body.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  MarkerLayer(
-                    markers: [
-                      for (final observation in dateObservations)
-                        _buildMarker(
-                          observation,
-                          minimumLst,
-                          maximumLst,
-                          selectedObservation.id,
-                        ),
-                    ],
+                  const SizedBox(height: AppSpacing.xs),
+                  _observationDetail(
+                    'Date',
+                    _formatDate(selectedObservation.dateKey),
                   ),
-                  RichAttributionWidget(
-                    attributions: [
-                      TextSourceAttribution('© OpenStreetMap contributors'),
-                    ],
+                  _observationDetail(
+                    'Numeric label',
+                    '${selectedObservation.lst.toStringAsFixed(2)} (unit unknown)',
+                  ),
+                  _observationDetail(
+                    'NDVI',
+                    selectedObservation.ndvi?.toStringAsFixed(3) ??
+                        'Not available',
+                  ),
+                  _observationDetail(
+                    'Coordinates',
+                    '${selectedObservation.latitude.toStringAsFixed(5)}, '
+                        '${selectedObservation.longitude.toStringAsFixed(5)}',
+                  ),
+                  _observationDetail(
+                    'Data source',
+                    'Supabase · malang_climate_pilot.lst',
+                  ),
+                  _observationDetail(
+                    'Data status',
+                    'Stored observation; unit and provenance unverified',
+                  ),
+                  _observationDetail(
+                    'Record type',
+                    'Observation, not prediction',
                   ),
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _buildLegend(minimumLst, maximumLst),
-          const SizedBox(height: AppSpacing.md),
-          Container(
-            padding: AppSpacing.cardPaddingAll,
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: AppSpacing.roundedSm,
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Selected observation',
-                  style: AppTextStyles.body.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                _observationDetail(
-                  'Date',
-                  _formatDate(selectedObservation.dateKey),
-                ),
-                _observationDetail(
-                  'Numeric label',
-                  '${selectedObservation.lst.toStringAsFixed(2)} (unit unknown)',
-                ),
-                _observationDetail(
-                  'NDVI',
-                  selectedObservation.ndvi?.toStringAsFixed(3) ??
-                      'Not available',
-                ),
-                _observationDetail(
-                  'Coordinates',
-                  '${selectedObservation.latitude.toStringAsFixed(5)}, '
-                      '${selectedObservation.longitude.toStringAsFixed(5)}',
-                ),
-                _observationDetail(
-                  'Data source',
-                  'Supabase · malang_climate_pilot.lst',
-                ),
-                _observationDetail(
-                  'Data status',
-                  'Stored observation; unit and provenance unverified',
-                ),
-                _observationDetail(
-                  'Record type',
-                  'Observation, not prediction',
-                ),
-              ],
             ),
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
             'Last observation date: ${_formatDate(latestDate)}. '
             'Available date range: ${_formatDate(earliestDate)} – '
-            '${_formatDate(latestDate)}. Marker colors show relative numeric '
-            'lst values for the selected date only. This is a point map, not '
-            'an interpolated heat surface or a prediction.',
+            '${_formatDate(latestDate)}. The surface estimates values between '
+            'valid observations using inverse-distance weighting; it is not '
+            'directly measured or a prediction.',
             style: AppTextStyles.caption.copyWith(
               color: AppColors.textSecondary,
             ),
           ),
         ],
       ),
-    );
-  }
-
-  Marker _buildMarker(
-    HeatmapObservation observation,
-    double minimumLst,
-    double maximumLst,
-    int selectedObservationId,
-  ) {
-    final isSelected = observation.id == selectedObservationId;
-    return Marker(
-      point: LatLng(observation.latitude, observation.longitude),
-      width: 36,
-      height: 36,
-      child: Center(
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () {
-              setState(() {
-                _selectedObservationId = observation.id;
-              });
-            },
-            child: Container(
-              width: isSelected ? 30 : 23,
-              height: isSelected ? 30 : 23,
-              decoration: BoxDecoration(
-                color: _lstColor(observation.lst, minimumLst, maximumLst),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: Colors.white,
-                  width: isSelected ? 3 : 2,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.25),
-                    blurRadius: 4,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLegend(double minimumLst, double maximumLst) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Relative numeric lst value (unit unknown)',
-          style: AppTextStyles.caption,
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Container(
-          height: 10,
-          decoration: BoxDecoration(
-            borderRadius: AppSpacing.roundedFull,
-            gradient: const LinearGradient(
-              colors: [
-                AppColors.heatLow,
-                AppColors.heatMedium,
-                AppColors.heatHigh,
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              '${minimumLst.toStringAsFixed(2)} · Lower',
-              style: AppTextStyles.caption,
-            ),
-            Text(
-              '${maximumLst.toStringAsFixed(2)} · Higher',
-              style: AppTextStyles.caption,
-            ),
-          ],
-        ),
-      ],
     );
   }
 
@@ -488,48 +613,13 @@ class _HeatmapPageState extends State<HeatmapPage> {
     );
   }
 
-  LatLngBounds _boundsFor(List<HeatmapObservation> observations) {
-    var south = observations
-        .map((observation) => observation.latitude)
-        .reduce(math.min);
-    var north = observations
-        .map((observation) => observation.latitude)
-        .reduce(math.max);
-    var west = observations
-        .map((observation) => observation.longitude)
-        .reduce(math.min);
-    var east = observations
-        .map((observation) => observation.longitude)
-        .reduce(math.max);
-
-    if (north - south < 0.005) {
-      south = (south - 0.005).clamp(-90.0, 90.0);
-      north = (north + 0.005).clamp(-90.0, 90.0);
-    }
-    if (east - west < 0.005) {
-      west = (west - 0.005).clamp(-180.0, 180.0);
-      east = (east + 0.005).clamp(-180.0, 180.0);
-    }
-
-    return LatLngBounds.fromPoints([LatLng(south, west), LatLng(north, east)]);
-  }
-
-  Color _lstColor(double value, double minimum, double maximum) {
-    final fraction = maximum == minimum
-        ? 0.5
-        : ((value - minimum) / (maximum - minimum)).clamp(0.0, 1.0);
-    if (fraction <= 0.5) {
-      return Color.lerp(AppColors.heatLow, AppColors.heatMedium, fraction * 2)!;
-    }
-    return Color.lerp(
-      AppColors.heatMedium,
-      AppColors.heatHigh,
-      (fraction - 0.5) * 2,
-    )!;
-  }
-
   String _formatDate(String value) {
     final date = DateTime.parse(value);
+    return _formatApiDate(date);
+  }
+
+  String _formatApiDate(DateTime? value) {
+    if (value == null) return 'Not available';
     const months = [
       'Jan',
       'Feb',
@@ -544,7 +634,7 @@ class _HeatmapPageState extends State<HeatmapPage> {
       'Nov',
       'Dec',
     ];
-    return '${date.day.toString().padLeft(2, '0')} '
-        '${months[date.month - 1]} ${date.year}';
+    return '${value.day.toString().padLeft(2, '0')} '
+        '${months[value.month - 1]} ${value.year}';
   }
 }

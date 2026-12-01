@@ -10,29 +10,30 @@ import 'package:urbanheat_ai/app/app.dart';
 import 'package:urbanheat_ai/app/router.dart';
 import 'package:urbanheat_ai/features/auth/presentation/pages/login_page.dart';
 import 'package:urbanheat_ai/features/auth/presentation/pages/register_page.dart';
-import 'package:urbanheat_ai/features/profile/data/repositories/mock_profile_repository.dart';
+import 'package:urbanheat_ai/features/urban_heat/data/models/heatmap_observation.dart';
+import 'package:urbanheat_ai/features/urban_heat/data/repositories/supabase_heatmap_repository.dart';
+import 'package:urbanheat_ai/shared/widgets/urban_heat_map.dart';
 
-Finder findTimeBasedGreeting(String name) {
-  final greetingPattern = RegExp(
-    '^Good (morning|afternoon|evening|night), '
-    '${RegExp.escape(name)}\$',
-  );
-
-  return find.byWidgetPredicate(
-    (widget) => widget is Text && greetingPattern.hasMatch(widget.data ?? ''),
-    description: 'time-based greeting for $name',
-  );
-}
+import 'support/test_blank_tile_provider.dart';
 
 void main() {
+  setUp(() {
+    UrbanHeatMap.testTileProvider = TestBlankTileProvider();
+    UrbanHeatMap.testTileUrlTemplate = testBlankTileUrlTemplate;
+    UrbanHeatMap.disableMarkerPulseForTests = true;
+  });
+  tearDown(() {
+    UrbanHeatMap.testTileProvider = null;
+    UrbanHeatMap.testTileUrlTemplate = null;
+    UrbanHeatMap.disableMarkerPulseForTests = false;
+  });
   testWidgets('UrbanHeat AI initial smoke and navigation test', (
     WidgetTester tester,
   ) async {
     final authRepository = _TestAuthRepository(authenticated: true);
     final router = createAppRouter(
       authRepository: authRepository,
-      profileRepository: MockProfileRepository(),
-      predictionRepository: _FakePredictionRepository(),
+      heatmapRepository: _EmptyHeatmapRepository(),
     );
     tester.view.physicalSize = const Size(400, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -58,24 +59,27 @@ void main() {
     await tester.tap(exploreHeatmapFinder);
     await tester.pumpAndSettle();
     expect(find.text('City Heatmap'), findsOneWidget);
-    expect(find.text('Unable to load heatmap data'), findsOneWidget);
+    expect(
+      find.textContaining('No rows with a valid date, coordinate'),
+      findsOneWidget,
+    );
 
     // 2. Navigate to Prediction Result (/heatmap/prediction)
     router.go('/heatmap/prediction');
     await tester.pumpAndSettle();
     expect(find.text('Prediction Result'), findsOneWidget);
-    expect(find.text('Model Architecture'), findsOneWidget);
-    expect(find.text('DummyPredictor'), findsOneWidget);
-    // Scroll to and tap "View Detailed Analysis →" -> /hotspots/area/LW-A12/factors
+    expect(find.text('Model metadata unavailable'), findsOneWidget);
+
+    // Scroll to and tap "View Detailed Analysis →" -> /hotspots/area/12/factors
     final viewDetailedFinder = find.text('View Detailed Analysis →');
     await tester.ensureVisible(viewDetailedFinder);
     await tester.pumpAndSettle();
     await tester.tap(viewDetailedFinder);
     await tester.pumpAndSettle();
     expect(find.text('Contributing Factors'), findsOneWidget);
-    expect(find.text('Built-up Surface Area'), findsOneWidget);
+    expect(find.text('Feature importance unavailable'), findsOneWidget);
 
-    // Scroll to and tap "Explore Mitigation Insights →" -> /hotspots/area/LW-A12/mitigation
+    // Scroll to and tap "Explore Mitigation Insights →" -> /hotspots/area/12/mitigation
     final exploreMitigationFinder = find.text('Explore Mitigation Insights →');
     await tester.ensureVisible(exploreMitigationFinder);
     await tester.pumpAndSettle();
@@ -83,19 +87,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Suggested Mitigation\nMeasures'), findsOneWidget);
 
-    // Scroll to and tap "Export Planning Summary (PDF)" -> SnackBar "Coming soon"
-    final exportPdfFinder = find.text('Export Planning Summary (PDF)');
+    // PDF export is not implemented and remains clearly unavailable.
+    final exportPdfFinder = find.text('PDF export unavailable');
     await tester.ensureVisible(exportPdfFinder);
     await tester.pumpAndSettle();
     await tester.tap(exportPdfFinder);
     await tester.pump();
-    expect(find.text('Coming soon'), findsOneWidget);
+    expect(find.text('PDF export is not implemented in this app.'), findsOneWidget);
 
-    // Tap "Back to Heatmap" -> /heatmap
-    final backToHeatmapFinder = find.text('Back to Heatmap');
-    await tester.ensureVisible(backToHeatmapFinder);
-    await tester.pumpAndSettle();
-    await tester.tap(backToHeatmapFinder);
+    // Continue the smoke flow directly to the heatmap route.
+    router.go('/heatmap');
     await tester.pumpAndSettle();
     expect(find.text('City Heatmap'), findsOneWidget);
 
@@ -104,22 +105,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Potential Hotspots'), findsOneWidget);
 
-    // Tap the available "View on Heatmap" action -> /heatmap
-    final viewOnHeatmapFinder = find.text('View on Heatmap');
-    await tester.ensureVisible(viewOnHeatmapFinder);
-    await tester.pumpAndSettle();
-    await tester.tap(viewOnHeatmapFinder);
+    // Continue the smoke flow directly to the heatmap route.
+    router.go('/heatmap');
     await tester.pumpAndSettle();
     expect(find.text('City Heatmap'), findsOneWidget);
 
-    // 4. Navigate to Area Detail (/hotspots/area/MC-204)
-    router.go('/hotspots/area/MC-204');
+    // 4. Navigate to Area Detail using a numeric backend point ID.
+    router.go('/hotspots/area/12');
     await tester.pumpAndSettle();
     expect(find.text('Area Detail'), findsOneWidget);
-    expect(find.text('Grid #MC-204 · Central'), findsOneWidget);
+    expect(find.text('Grid #12'), findsOneWidget);
 
-    // Scroll to and tap the SHAP link -> factors
-    final modelInfoFinder = find.text('Tap to view feature impact (SHAP) →');
+    // Scroll to and tap the model-input link -> factors
+    final modelInfoFinder = find.text('View model input features →');
     await tester.ensureVisible(modelInfoFinder);
     await tester.pumpAndSettle();
     await tester.tap(modelInfoFinder);
@@ -141,10 +139,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final authRepository = _TestAuthRepository(authenticated: false);
-    final router = createAppRouter(
-      authRepository: authRepository,
-      profileRepository: MockProfileRepository(),
-    );
+    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -162,10 +157,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final authRepository = _TestAuthRepository(authenticated: false);
-    final router = createAppRouter(
-      authRepository: authRepository,
-      profileRepository: MockProfileRepository(),
-    );
+    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -189,10 +181,7 @@ void main() {
       authenticated: false,
       signUpCreatesSession: false,
     );
-    final router = createAppRouter(
-      authRepository: authRepository,
-      profileRepository: MockProfileRepository(),
-    );
+    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -211,11 +200,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final authRepository = _TestAuthRepository(authenticated: false);
-    final router = createAppRouter(
-      authRepository: authRepository,
-      profileRepository: MockProfileRepository(),
-      predictionRepository: _FakePredictionRepository(),
-    );
+    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -235,10 +220,7 @@ void main() {
     'authenticated users are redirected away from splash/onboarding',
     (WidgetTester tester) async {
       final authRepository = _TestAuthRepository(authenticated: true);
-      final router = createAppRouter(
-        authRepository: authRepository,
-        profileRepository: MockProfileRepository(),
-      );
+      final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
       addTearDown(() {
         router.dispose();
         unawaited(authRepository.dispose());
@@ -271,10 +253,7 @@ void main() {
       authenticated: false,
       signInError: StateError('sensitive test detail'),
     );
-    final router = createAppRouter(
-      authRepository: authRepository,
-      profileRepository: MockProfileRepository(),
-    );
+    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -297,10 +276,7 @@ void main() {
       authenticated: false,
       signUpError: StateError('sensitive test detail'),
     );
-    final router = createAppRouter(
-      authRepository: authRepository,
-      profileRepository: MockProfileRepository(),
-    );
+    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -328,7 +304,8 @@ Future<void> _submitLogin(WidgetTester tester) async {
   final loginButton = find.widgetWithText(ElevatedButton, 'Log in');
   await tester.ensureVisible(loginButton);
   await tester.tap(loginButton);
-  await tester.pumpAndSettle();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 Future<void> _submitRegistration(WidgetTester tester) async {
@@ -343,6 +320,13 @@ Future<void> _submitRegistration(WidgetTester tester) async {
   await tester.ensureVisible(submitButton);
   await tester.tap(submitButton);
   await tester.pumpAndSettle();
+}
+
+class _EmptyHeatmapRepository implements HeatmapObservationRepository {
+  const _EmptyHeatmapRepository();
+
+  @override
+  Future<List<HeatmapObservation>> getObservations() async => const [];
 }
 
 class _TestAuthRepository implements AuthRepository {

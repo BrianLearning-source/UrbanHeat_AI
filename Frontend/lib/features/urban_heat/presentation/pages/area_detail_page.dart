@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -7,14 +8,74 @@ import '../../../../app/theme/app_text_styles.dart';
 import '../../../../shared/widgets/info_card.dart';
 import '../../../../shared/widgets/section_title.dart';
 import '../../../../shared/widgets/auth_widgets.dart';
+import '../../../../shared/widgets/urban_heat_map.dart';
+import '../../data/repositories/supabase_heatmap_repository.dart';
+import '../../data/repositories/urban_heat_api_repository.dart';
+import '../../data/models/urban_heat_api_models.dart';
 
-class AreaDetailPage extends StatelessWidget {
-  const AreaDetailPage({super.key, required this.gridId});
+class AreaDetailPage extends StatefulWidget {
+  const AreaDetailPage({
+    super.key,
+    required this.gridId,
+    this.observationsRepository,
+    this.apiRepository,
+    this.selectedWeek,
+  });
 
   final String gridId;
+  final HeatmapObservationRepository? observationsRepository;
+  final UrbanHeatApiRepository? apiRepository;
+  final DateTime? selectedWeek;
+
+  @override
+  State<AreaDetailPage> createState() => _AreaDetailPageState();
+}
+
+class _AreaDetailPageState extends State<AreaDetailPage> {
+  Future<_LiveAreaData>? _liveFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.apiRepository != null) {
+      _liveFuture = _loadLive();
+    }
+  }
+
+  Future<_LiveAreaData> _loadLive() async {
+    final repository = widget.apiRepository!;
+    final pointId = int.tryParse(widget.gridId);
+    if (pointId == null) {
+      throw StateError('Point ID ${widget.gridId} is not numeric.');
+    }
+    final weeks = await repository.availableWeeks();
+    weeks.sort();
+    final week = widget.selectedWeek ?? (weeks.isEmpty ? null : weeks.last);
+    if (week == null) {
+      throw StateError('No week with data for both models is available.');
+    }
+    final prediction = await repository.predict(
+      pointId: pointId,
+      weekStart: week,
+    );
+    if (!predictionMatchesPointId(prediction, pointId)) {
+      throw StateError(
+        'Prediction point_id ${prediction.pointId} does not match requested point_id $pointId.',
+      );
+    }
+    List<ApiObservation> observations = const [];
+    try {
+      observations = await repository.observations(pointId: pointId);
+    } catch (_) {
+      observations = const [];
+    }
+    return _LiveAreaData(prediction: prediction, observations: observations);
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.apiRepository != null) return _buildLive(context);
+    final gridId = widget.gridId;
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -27,6 +88,16 @@ class AreaDetailPage extends StatelessWidget {
               children: [
                 const SizedBox(height: AppSpacing.md),
                 _buildHeader(context),
+                const SizedBox(height: AppSpacing.lg),
+                const SectionTitle(title: 'Geographic Context'),
+                const SizedBox(height: AppSpacing.xs),
+                UrbanHeatMap(
+                  observationsRepository: widget.observationsRepository,
+                  height: 280,
+                  infoMessage: 'Historical satellite observation context only; no prediction is placed on this map.',
+                  emptyMessage:
+                      'Grid $gridId has no verified coordinate or polygon mapping. The map shows the study-area context only.',
+                ),
                 const SizedBox(height: AppSpacing.lg),
                 _AreaDetailHeroCard(gridId: gridId),
                 const SizedBox(height: AppSpacing.lg),
@@ -49,6 +120,241 @@ class AreaDetailPage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _buildLive(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+          child: Padding(
+            padding: AppSpacing.screenPaddingH,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: AppSpacing.md),
+                _buildLiveHeader(context),
+                const SizedBox(height: AppSpacing.lg),
+                FutureBuilder<_LiveAreaData>(
+                  future: _liveFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snapshot.hasError || !snapshot.hasData) {
+                      return InfoCard(
+                        child: Text(
+                          'Live data unavailable: ${snapshot.error ?? 'unknown error'}',
+                          style: AppTextStyles.caption,
+                        ),
+                      );
+                    }
+                    final data = snapshot.data!;
+                    final prediction = data.prediction;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Geographic Context', style: AppTextStyles.sectionTitle),
+                        const SizedBox(height: AppSpacing.xs),
+                        UrbanHeatMap(
+                          markers: prediction.latitude != null &&
+                                  prediction.longitude != null
+                              ? [
+                                  UrbanHeatMapMarker(
+                                    point: LatLng(
+                                      prediction.latitude!,
+                                      prediction.longitude!,
+                                    ),
+                                    label: '#',
+                                    title: 'Point ID #${widget.gridId}',
+                                    description: 'Model 1 predicted LST: '
+                                        '${prediction.model1.valueC?.toStringAsFixed(2) ?? 'N/A'} °C',
+                                    color: AppColors.accent,
+                                    value: prediction.model1.valueC,
+                                  ),
+                                ]
+                              : const [],
+                          height: 280,
+                          showHeatSurface: false,
+                          colorScaleLabel: 'Model 1 predicted LST (°C)',
+                          infoMessage: 'The marker is the real grid '
+                              'coordinate returned by the prediction API.',
+                          emptyMessage: 'The API did not return coordinates '
+                              'for point ID ${widget.gridId}.',
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        _LiveAreaHeroCard(
+                          gridId: widget.gridId,
+                          prediction: prediction,
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        Text(
+                          'Environmental Indicators',
+                          style: AppTextStyles.sectionTitle,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        InfoCard(
+                          padding: EdgeInsets.zero,
+                          child: Column(
+                            children: [
+                              for (final feature
+                                  in prediction.model1.features) ...[
+                                _IndicatorRow(
+                                  icon: Icons.eco_rounded,
+                                  title: feature,
+                                  subtitle: 'Model 1 input feature',
+                                  value: prediction.model1.featureValues[feature]
+                                          ?.toStringAsFixed(4) ??
+                                      'Not available',
+                                ),
+                                const _InsetDivider(),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        Text(
+                          'Historical Observations',
+                          style: AppTextStyles.sectionTitle,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        InfoCard(
+                          child: data.observations.isEmpty
+                              ? Text(
+                                  'No accessible observation rows for this grid. Historical values are not invented.',
+                                  style: AppTextStyles.caption,
+                                )
+                              : Column(
+                                  children: [
+                                    for (final observation
+                                        in data.observations.take(5)) ...[
+                                      _liveDetailRow(
+                                        _formatApiDate(observation.date),
+                                        observation.valueC?.toStringAsFixed(2) ??
+                                            'Not available',
+                                      ),
+                                      const SizedBox(height: AppSpacing.xs),
+                                    ],
+                                  ],
+                                ),
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        Text('Model info', style: AppTextStyles.sectionTitle),
+                        const SizedBox(height: AppSpacing.xs),
+                        InfoCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _ModelInfoRow(
+                                label: 'Model 1 target',
+                                value: prediction.model1.target ?? 'LST (°C)',
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              _ModelInfoRow(
+                                label: 'Model 1 version',
+                                value: prediction.model1.modelVersion ??
+                                    'Not reported',
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              _ModelInfoRow(
+                                label: 'Model 2 anomaly',
+                                value: prediction.model2.valueC
+                                        ?.toStringAsFixed(2) ??
+                                    'Not available',
+                              ),
+                              const SizedBox(height: AppSpacing.md),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: InkWell(
+                                  onTap: () => context.go(
+                                    '/hotspots/area/${widget.gridId}/factors',
+                                  ),
+                                  child: Text(
+                                    'Tap to view feature values →',
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: AppColors.accent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        AuthPrimaryButton(
+                          label: 'View Suggested Mitigation Measures',
+                          onPressed: () => context.go(
+                            '/hotspots/area/${widget.gridId}/mitigation',
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLiveHeader(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Material(
+            color: AppColors.surface,
+            borderRadius: AppSpacing.roundedSm,
+            child: InkWell(
+              onTap: () {
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go('/hotspots');
+                }
+              },
+              borderRadius: AppSpacing.roundedSm,
+              child: const SizedBox(
+                width: AppSpacing.xl + AppSpacing.xs,
+                height: AppSpacing.xl + AppSpacing.xs,
+                child: Icon(Icons.arrow_back_rounded, color: AppColors.primary),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text('Area Detail', style: AppTextStyles.pageTitle),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Point ID #${widget.gridId} with model outputs from the backend.',
+          style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+
+  Widget _liveDetailRow(String label, String value) => Row(
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+          Expanded(child: Text(value, style: AppTextStyles.body)),
+        ],
+      );
+
+  String _formatApiDate(DateTime? value) {
+    if (value == null) return 'Not available';
+    return '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
   }
 
   Widget _buildHeader(BuildContext context) {
@@ -81,11 +387,99 @@ class AreaDetailPage extends StatelessWidget {
         Text('Area Detail', style: AppTextStyles.pageTitle),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          'Satellite analysis for the selected grid.',
+          'Prototype analysis for the selected grid; no linked observation or geometry is available.',
           style: AppTextStyles.body.copyWith(color: AppColors.textSecondary),
-          maxLines: 1,
         ),
       ],
+    );
+  }
+}
+
+@visibleForTesting
+bool predictionMatchesPointId(ApiPrediction prediction, int pointId) =>
+    prediction.pointId == pointId;
+
+class _LiveAreaData {
+  const _LiveAreaData({required this.prediction, required this.observations});
+
+  final ApiPrediction prediction;
+  final List<ApiObservation> observations;
+}
+
+class _LiveAreaHeroCard extends StatelessWidget {
+  const _LiveAreaHeroCard({required this.gridId, required this.prediction});
+
+  final String gridId;
+  final ApiPrediction prediction;
+
+  @override
+  Widget build(BuildContext context) {
+    return InfoCard(
+      backgroundColor: AppColors.primary,
+      borderColor: AppColors.primaryLight,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.location_on_rounded,
+                color: AppColors.accent,
+                size: AppSpacing.md,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  'Point ID #$gridId',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.surface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            prediction.model1.isAvailable
+                ? '${prediction.model1.valueC!.toStringAsFixed(2)}°C'
+                : 'Not available',
+            style: AppTextStyles.display.copyWith(color: AppColors.surface),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Model 1 predicted LST · ${prediction.model1.unit ?? '°C'}',
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.surface.withValues(alpha: 0.72),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: _HeroMetric(
+                  icon: Icons.calendar_today_rounded,
+                  caption: 'Target week',
+                  value: prediction.weekStart == null
+                      ? 'N/A'
+                      : '${prediction.weekStart!.day.toString().padLeft(2, '0')}/${prediction.weekStart!.month.toString().padLeft(2, '0')}/${prediction.weekStart!.year}',
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _HeroMetric(
+                  icon: Icons.trending_up_rounded,
+                  caption: 'Model 2 anomaly',
+                  value: prediction.model2.isAvailable
+                      ? '${prediction.model2.valueC!.toStringAsFixed(2)}°C'
+                      : 'N/A',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -113,7 +507,7 @@ class _AreaDetailHeroCard extends StatelessWidget {
               const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Text(
-                  'Grid #$gridId · Central',
+                  'Grid #$gridId',
                   style: AppTextStyles.caption.copyWith(
                     color: AppColors.surface,
                     fontWeight: FontWeight.w600,
@@ -125,12 +519,12 @@ class _AreaDetailHeroCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
-            '~34.8°C',
+            'Unavailable',
             style: AppTextStyles.display.copyWith(color: AppColors.surface),
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Predicted Land Surface Temp (LST)',
+            'Live Model 1 output unavailable',
             style: AppTextStyles.caption.copyWith(
               color: AppColors.surface.withValues(alpha: 0.72),
             ),
@@ -244,7 +638,7 @@ class _SpectrumContent extends StatelessWidget {
               borderRadius: AppSpacing.roundedFull,
             ),
             child: Text(
-              'Predicted: ~34.8°C',
+              'Predicted LST: not available',
               style: AppTextStyles.caption.copyWith(color: AppColors.surface),
               maxLines: 1,
             ),
@@ -480,7 +874,7 @@ class _AreaDetailModelInfoSection extends StatelessWidget {
                 child: InkWell(
                   onTap: onTap,
                   child: Text(
-                    'Tap to view feature impact (SHAP) →',
+                    'View model input features →',
                     style: AppTextStyles.caption.copyWith(
                       color: AppColors.accent,
                     ),

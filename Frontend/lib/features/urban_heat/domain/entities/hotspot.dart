@@ -9,6 +9,8 @@ class Hotspot {
     required this.temp,
     required this.status,
     required this.riskLevel,
+    this.latitude,
+    this.longitude,
   });
 
   final int rank;
@@ -19,4 +21,6 @@ class Hotspot {
   final double temp;
   final String status;
   final String riskLevel;
+  final double? latitude;
+  final double? longitude;
 }
