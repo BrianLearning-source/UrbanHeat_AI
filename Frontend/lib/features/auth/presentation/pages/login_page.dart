@@ -148,8 +148,41 @@ class _LoginScreenState extends State<LoginScreen>
     return location;
   }
 
-  void _signInWithGoogle() {
-    // TODO: Connect this action to the authentication provider's Google sign-in flow.
+  Future<void> _signInWithGoogle() async {
+    if (_isSubmitting) return;
+
+    FocusScope.of(context).unfocus();
+    setState(() => _isSubmitting = true);
+
+    try {
+      final redirectUri = Uri.parse(Uri.base.origin)
+          .resolve(_safeRedirectLocation);
+
+      await widget.authRepository.signInWithGoogle(
+        redirectTo: redirectUri.toString(),
+      );
+    } on AuthException catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (error) {
+      debugPrint('Google Sign-In failed (${error.runtimeType}).');
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Google Sign-In gagal. Periksa koneksi internet dan coba lagi.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
   }
 
   @override

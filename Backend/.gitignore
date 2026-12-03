@@ -2,4 +2,5 @@
 .env
 
 # Virtual Environments
+.venv/
 venv/

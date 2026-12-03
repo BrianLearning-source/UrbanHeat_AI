@@ -91,7 +91,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(exportPdfFinder);
     await tester.pump();
-    expect(find.text('PDF export is not implemented in this app.'), findsOneWidget);
+    expect(
+      find.text('PDF export is not implemented in this app.'),
+      findsOneWidget,
+    );
 
     // Continue the smoke flow directly to the heatmap route.
     router.go('/heatmap');
@@ -137,7 +140,10 @@ void main() {
     WidgetTester tester,
   ) async {
     final authRepository = _TestAuthRepository(authenticated: false);
-    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
+    final router = createAppRouter(
+      authRepository: authRepository,
+      heatmapRepository: _EmptyHeatmapRepository(),
+    );
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -155,7 +161,10 @@ void main() {
     WidgetTester tester,
   ) async {
     final authRepository = _TestAuthRepository(authenticated: false);
-    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
+    final router = createAppRouter(
+      authRepository: authRepository,
+      heatmapRepository: _EmptyHeatmapRepository(),
+    );
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -179,7 +188,10 @@ void main() {
       authenticated: false,
       signUpCreatesSession: false,
     );
-    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
+    final router = createAppRouter(
+      authRepository: authRepository,
+      heatmapRepository: _EmptyHeatmapRepository(),
+    );
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -198,7 +210,10 @@ void main() {
     WidgetTester tester,
   ) async {
     final authRepository = _TestAuthRepository(authenticated: false);
-    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
+    final router = createAppRouter(
+      authRepository: authRepository,
+      heatmapRepository: _EmptyHeatmapRepository(),
+    );
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -218,7 +233,10 @@ void main() {
     'authenticated users are redirected away from splash/onboarding',
     (WidgetTester tester) async {
       final authRepository = _TestAuthRepository(authenticated: true);
-      final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
+      final router = createAppRouter(
+        authRepository: authRepository,
+        heatmapRepository: _EmptyHeatmapRepository(),
+      );
       addTearDown(() {
         router.dispose();
         unawaited(authRepository.dispose());
@@ -251,7 +269,10 @@ void main() {
       authenticated: false,
       signInError: StateError('sensitive test detail'),
     );
-    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
+    final router = createAppRouter(
+      authRepository: authRepository,
+      heatmapRepository: _EmptyHeatmapRepository(),
+    );
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -274,7 +295,10 @@ void main() {
       authenticated: false,
       signUpError: StateError('sensitive test detail'),
     );
-    final router = createAppRouter(authRepository: authRepository, heatmapRepository: _EmptyHeatmapRepository());
+    final router = createAppRouter(
+      authRepository: authRepository,
+      heatmapRepository: _EmptyHeatmapRepository(),
+    );
     addTearDown(() {
       router.dispose();
       unawaited(authRepository.dispose());
@@ -380,6 +404,11 @@ class _TestAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> signInWithGoogle({required String redirectTo}) async {
+    // Google OAuth is not used in widget tests.
+  }
+
+  @override
   Future<void> updatePassword({
     required String currentPassword,
     required String newPassword,
@@ -421,4 +450,3 @@ class _TestAuthRepository implements AuthRepository {
 
   Future<void> dispose() => _authChanges.close();
 }
-
