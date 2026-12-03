@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 
-import '../../../profile/domain/entities/user_profile.dart';
-import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
@@ -18,12 +16,20 @@ import '../../../../shared/widgets/section_title.dart';
 import '../../../../shared/widgets/urban_heat_map.dart';
 import '../../data/models/urban_heat_api_models.dart';
 import '../../data/repositories/urban_heat_api_repository.dart';
+import '../../domain/entities/heat_intensity_summary.dart';
+import '../../domain/repositories/heat_intensity_repository.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.userName, this.apiRepository});
+  const HomePage({
+    super.key,
+    required this.userName,
+    this.apiRepository,
+    this.heatIntensityRepository,
+  });
 
   final String userName;
   final UrbanHeatApiRepository? apiRepository;
+  final HeatIntensityRepository? heatIntensityRepository;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -80,23 +86,28 @@ class _HomePageState extends State<HomePage> {
                     const SizedBox(height: AppSpacing.md),
                     _HeroOutlookCard(outlookFuture: _outlookFuture),
                     const SizedBox(height: AppSpacing.lg),
-                    const _SurfaceHeatIntensityCard(),
+                    if (widget.heatIntensityRepository != null)
+                      _SurfaceHeatIntensityCard(
+                        repository: widget.heatIntensityRepository!,
+                      ),
                     const SizedBox(height: AppSpacing.lg),
                     _LatestObservationCard(
                       apiRepository: widget.apiRepository,
                       outlookFuture: _outlookFuture,
                     ),
                     const SizedBox(height: AppSpacing.lg),
-                    _QuickActionsSection(useLiveApi: widget.apiRepository != null),
+                    _QuickActionsSection(
+                      useLiveApi: widget.apiRepository != null,
+                    ),
                     const SizedBox(height: AppSpacing.md),
                     const _CanopyImpactBanner(),
                   ],
                 ),
               ),
-            ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -184,7 +195,7 @@ String _formatDate(DateTime value) {
   return '${value.day.toString().padLeft(2, '0')} ${months[value.month - 1]} ${value.year}';
 }
 
-class _HomeGreetingHeader extends StatelessWidget {
+class _HomeGreetingHeader extends StatefulWidget {
   const _HomeGreetingHeader({required this.userName});
 
   final String userName;
@@ -429,9 +440,7 @@ class _HeroOutlookCard extends StatelessWidget {
 // nilai _temporaryHeatIntensityLstCelcius adalah sementara, nanti diganti dengan nilai dari model ML
 
 class _SurfaceHeatIntensityCard extends StatefulWidget {
-  const _SurfaceHeatIntensityCard({
-    required this.repository,
-  });
+  const _SurfaceHeatIntensityCard({required this.repository});
 
   final HeatIntensityRepository repository;
 
@@ -440,8 +449,7 @@ class _SurfaceHeatIntensityCard extends StatefulWidget {
       _SurfaceHeatIntensityCardState();
 }
 
-class _SurfaceHeatIntensityCardState
-    extends State<_SurfaceHeatIntensityCard> {
+class _SurfaceHeatIntensityCardState extends State<_SurfaceHeatIntensityCard> {
   late Future<HeatIntensityResult> _summaryFuture;
 
   @override
@@ -451,9 +459,7 @@ class _SurfaceHeatIntensityCardState
   }
 
   @override
-  void didUpdateWidget(
-    covariant _SurfaceHeatIntensityCard oldWidget,
-  ) {
+  void didUpdateWidget(covariant _SurfaceHeatIntensityCard oldWidget) {
     super.didUpdateWidget(oldWidget);
 
     if (oldWidget.repository != widget.repository) {
@@ -488,15 +494,12 @@ class _SurfaceHeatIntensityCardState
           FutureBuilder<HeatIntensityResult>(
             future: _summaryFuture,
             builder: (context, snapshot) {
-              if (snapshot.connectionState ==
-                      ConnectionState.waiting &&
+              if (snapshot.connectionState == ConnectionState.waiting &&
                   !snapshot.hasData) {
                 return const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Center(
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 );
               }
@@ -524,9 +527,7 @@ class _SurfaceHeatIntensityCardState
       children: [
         Text(
           'Unable to load heat intensity data.',
-          style: AppTextStyles.caption.copyWith(
-            color: AppColors.textSecondary,
-          ),
+          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
         ),
         const SizedBox(height: AppSpacing.xs),
         TextButton.icon(
@@ -538,21 +539,17 @@ class _SurfaceHeatIntensityCardState
     );
   }
 
-  Widget _buildHeatIntensityContent(
-    HeatIntensitySummary summary,
-  ) {
+  Widget _buildHeatIntensityContent(HeatIntensitySummary summary) {
     final levelColor = _getLevelColor(summary.intensityLevel);
     final levelLabel = _getLevelLabel(summary.intensityLevel);
 
-    final scaleRange =
-        summary.scaleMaxCelsius - summary.scaleMinCelsius;
+    final scaleRange = summary.scaleMaxCelsius - summary.scaleMinCelsius;
 
     final indicatorPosition = scaleRange <= 0
         ? 0.0
-        : ((summary.lstCelsius - summary.scaleMinCelsius) /
-                scaleRange)
-            .clamp(0.0, 1.0)
-            .toDouble();
+        : ((summary.lstCelsius - summary.scaleMinCelsius) / scaleRange)
+              .clamp(0.0, 1.0)
+              .toDouble();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -587,12 +584,12 @@ class _SurfaceHeatIntensityCardState
           builder: (context, constraints) {
             const markerSize = 18.0;
 
-            final availableWidth =
-                (constraints.maxWidth - markerSize)
-                    .clamp(0.0, double.infinity);
+            final availableWidth = (constraints.maxWidth - markerSize).clamp(
+              0.0,
+              double.infinity,
+            );
 
-            final markerLeft =
-                availableWidth * indicatorPosition;
+            final markerLeft = availableWidth * indicatorPosition;
 
             return SizedBox(
               height: 22,
@@ -606,9 +603,7 @@ class _SurfaceHeatIntensityCardState
                     child: Container(
                       height: 10,
                       decoration: const BoxDecoration(
-                        borderRadius: BorderRadius.all(
-                          Radius.circular(100),
-                        ),
+                        borderRadius: BorderRadius.all(Radius.circular(100)),
                         gradient: LinearGradient(
                           colors: [
                             Color(0xFF20C5D0),
@@ -617,13 +612,7 @@ class _SurfaceHeatIntensityCardState
                             Color(0xFFFF7A1A),
                             Color(0xFFF5424A),
                           ],
-                          stops: [
-                            0.0,
-                            0.30,
-                            0.55,
-                            0.78,
-                            1.0,
-                          ],
+                          stops: [0.0, 0.30, 0.55, 0.78, 1.0],
                         ),
                       ),
                     ),
@@ -638,10 +627,7 @@ class _SurfaceHeatIntensityCardState
                       decoration: BoxDecoration(
                         color: Colors.white,
                         shape: BoxShape.circle,
-                        border: Border.all(
-                          color: levelColor,
-                          width: 3,
-                        ),
+                        border: Border.all(color: levelColor, width: 3),
                         boxShadow: const [
                           BoxShadow(
                             color: Color(0x26000000),
@@ -671,9 +657,7 @@ class _SurfaceHeatIntensityCardState
                   label:
                       'Lower LST (<${_formatThreshold(summary.lowerThresholdCelsius)}°C)',
                   color: const Color(0xFF20C5D0),
-                  isActive:
-                      summary.intensityLevel ==
-                      HeatIntensityLevel.lower,
+                  isActive: summary.intensityLevel == HeatIntensityLevel.lower,
                 ),
               ),
             ),
@@ -685,8 +669,7 @@ class _SurfaceHeatIntensityCardState
                       'Moderate (${_formatThreshold(summary.lowerThresholdCelsius)}–${_formatThreshold(summary.higherThresholdCelsius)}°C)',
                   color: const Color(0xFFFFA000),
                   isActive:
-                      summary.intensityLevel ==
-                      HeatIntensityLevel.moderate,
+                      summary.intensityLevel == HeatIntensityLevel.moderate,
                 ),
               ),
             ),
@@ -698,9 +681,7 @@ class _SurfaceHeatIntensityCardState
                   label:
                       'Higher LST (>${_formatThreshold(summary.higherThresholdCelsius)}°C)',
                   color: const Color(0xFFF5424A),
-                  isActive:
-                      summary.intensityLevel ==
-                      HeatIntensityLevel.higher,
+                  isActive: summary.intensityLevel == HeatIntensityLevel.higher,
                 ),
               ),
             ),
@@ -748,12 +729,9 @@ class _SurfaceHeatIntensityCardState
   }
 
   String _formatThreshold(double value) {
-    return value % 1 == 0
-        ? value.toStringAsFixed(0)
-        : value.toStringAsFixed(1);
+    return value % 1 == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
   }
 }
-
 
 class _HeatIntensityLegendItem extends StatelessWidget {
   const _HeatIntensityLegendItem({
@@ -774,10 +752,7 @@ class _HeatIntensityLegendItem extends StatelessWidget {
         Container(
           width: AppSpacing.xs,
           height: AppSpacing.xs,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
 
         const SizedBox(width: AppSpacing.xs),
@@ -788,12 +763,8 @@ class _HeatIntensityLegendItem extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: AppTextStyles.caption.copyWith(
-              color: isActive
-                  ? color
-                  : AppColors.textSecondary,
-              fontWeight: isActive
-                  ? FontWeight.w700
-                  : FontWeight.w400,
+              color: isActive ? color : AppColors.textSecondary,
+              fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
             ),
           ),
         ),
@@ -801,7 +772,6 @@ class _HeatIntensityLegendItem extends StatelessWidget {
     );
   }
 }
-
 
 // class _SurfaceHeatIntensityCard extends StatelessWidget {
 //   const _SurfaceHeatIntensityCard();
@@ -847,14 +817,17 @@ class _LatestObservationCard extends StatelessWidget {
               if (outlookFuture == null) return;
               try {
                 final outlook = await outlookFuture!;
-                final points = outlook.heatmap?.predictedPoints
-                        .where((item) =>
-                            item.pointId > 0 &&
-                            UrbanHeatMap.hasValidCoordinate(
-                              item.latitude,
-                              item.longitude,
-                            ) &&
-                            item.predictedLstC != null)
+                final points =
+                    outlook.heatmap?.predictedPoints
+                        .where(
+                          (item) =>
+                              item.pointId > 0 &&
+                              UrbanHeatMap.hasValidCoordinate(
+                                item.latitude,
+                                item.longitude,
+                              ) &&
+                              item.predictedLstC != null,
+                        )
                         .toList(growable: false) ??
                     const <ApiHeatmapPoint>[];
                 final point = points.isEmpty ? null : points.first;
@@ -993,14 +966,17 @@ class _LatestObservationCard extends StatelessWidget {
                       );
                     }
                     final heatmap = snapshot.data!.heatmap;
-                    final points = heatmap?.predictedPoints
-                        .where((item) =>
-                            item.predictedLstC != null &&
-                            UrbanHeatMap.hasValidCoordinate(
-                              item.latitude,
-                              item.longitude,
-                            ))
-                        .toList(growable: false) ??
+                    final points =
+                        heatmap?.predictedPoints
+                            .where(
+                              (item) =>
+                                  item.predictedLstC != null &&
+                                  UrbanHeatMap.hasValidCoordinate(
+                                    item.latitude,
+                                    item.longitude,
+                                  ),
+                            )
+                            .toList(growable: false) ??
                         const <ApiHeatmapPoint>[];
                     if (points.isEmpty) {
                       return SizedBox(
@@ -1042,23 +1018,23 @@ class _LatestObservationCard extends StatelessWidget {
                 ),
               const SizedBox(height: AppSpacing.md),
               if (outlookFuture == null)
-                Text(
-                  'No selected grid.',
-                  style: AppTextStyles.caption,
-                )
+                Text('No selected grid.', style: AppTextStyles.caption)
               else
                 FutureBuilder<_CityOutlook>(
                   future: outlookFuture,
                   builder: (context, snapshot) {
                     final data = snapshot.data;
-                    final points = data?.heatmap?.predictedPoints
-                        .where((item) =>
-                            item.predictedLstC != null &&
-                            UrbanHeatMap.hasValidCoordinate(
-                              item.latitude,
-                              item.longitude,
-                            ))
-                        .toList(growable: false) ??
+                    final points =
+                        data?.heatmap?.predictedPoints
+                            .where(
+                              (item) =>
+                                  item.predictedLstC != null &&
+                                  UrbanHeatMap.hasValidCoordinate(
+                                    item.latitude,
+                                    item.longitude,
+                                  ),
+                            )
+                            .toList(growable: false) ??
                         const <ApiHeatmapPoint>[];
                     final point = points.isEmpty ? null : points.first;
                     if (point == null) {
@@ -1129,9 +1105,8 @@ class _QuickActionsSection extends StatelessWidget {
           subtitle: useLiveApi
               ? 'Choose a live grid point from Potential Hotspots.'
               : 'Inspect selected grid & indicators.',
-          onTap: () => context.go(
-            useLiveApi ? '/hotspots' : '/hotspots/area/MC-204',
-          ),
+          onTap: () =>
+              context.go(useLiveApi ? '/hotspots' : '/hotspots/area/MC-204'),
         ),
         const SizedBox(height: AppSpacing.xs),
         _QuickActionTile(

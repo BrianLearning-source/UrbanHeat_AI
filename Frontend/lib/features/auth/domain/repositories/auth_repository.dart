@@ -12,6 +12,8 @@ abstract class AuthRepository {
 
   Future<AppUser> signIn({required String email, required String password});
 
+  Future<void> signInWithGoogle({required String redirectTo});
+
   Future<void> updatePassword({
     required String currentPassword,
     required String newPassword,

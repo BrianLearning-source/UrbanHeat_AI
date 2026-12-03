@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../../profile/domain/entities/user_profile.dart';
+import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
@@ -19,11 +21,13 @@ class HotspotsPage extends StatefulWidget {
     required this.repository,
     this.observationsRepository,
     this.apiRepository,
+    this.profileRepository,
   });
 
   final UrbanHeatRepository repository;
   final HeatmapObservationRepository? observationsRepository;
   final UrbanHeatApiRepository? apiRepository;
+  final ProfileRepository? profileRepository;
 
   @override
   State<HotspotsPage> createState() => _HotspotsPageState();
@@ -40,6 +44,9 @@ class _HotspotsPageState extends State<HotspotsPage> {
   @override
   void initState() {
     super.initState();
+    _profileStream = widget.profileRepository?.watchProfile() ??
+    Stream<UserProfile?>.value(null);
+
     final apiRepository = widget.apiRepository;
     if (apiRepository != null) {
       _apiFuture = apiRepository.getHotspots();

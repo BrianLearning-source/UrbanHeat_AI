@@ -23,6 +23,7 @@ class ContributingFactorsPage extends StatefulWidget {
   final HeatmapObservationRepository? observationsRepository;
   final UrbanHeatApiRepository? apiRepository;
   final DateTime? selectedWeek;
+  final ProfileRepository? profileRepository;
 
   const ContributingFactorsPage({
     super.key,
@@ -31,6 +32,7 @@ class ContributingFactorsPage extends StatefulWidget {
     this.observationsRepository,
     this.apiRepository,
     this.selectedWeek,
+    this.profileRepository,
   });
 
   @override
@@ -40,10 +42,14 @@ class ContributingFactorsPage extends StatefulWidget {
 
 class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
   Future<ApiPrediction>? _apiFuture;
+  late final Stream<UserProfile?> _profileStream;
 
   @override
   void initState() {
     super.initState();
+    _profileStream = widget.profileRepository?.watchProfile() ??
+    Stream<UserProfile?>.value(null);
+    
     if (widget.apiRepository != null) {
       _apiFuture = _loadApiPrediction();
     }
