@@ -6,7 +6,6 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../profile/domain/entities/user_profile.dart';
-import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../domain/entities/mitigation.dart';
 import '../../domain/repositories/urban_heat_repository.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
@@ -17,6 +16,7 @@ import '../../../../shared/widgets/urban_heat_map.dart';
 import '../../data/repositories/supabase_heatmap_repository.dart';
 import '../../data/repositories/urban_heat_api_repository.dart';
 import '../../data/models/urban_heat_api_models.dart';
+import '../../../profile/domain/repositories/profile_repository.dart';
 
 class MitigationPage extends StatefulWidget {
   final String gridId;
@@ -24,6 +24,7 @@ class MitigationPage extends StatefulWidget {
   final HeatmapObservationRepository? observationsRepository;
   final UrbanHeatApiRepository? apiRepository;
   final DateTime? selectedWeek;
+  final ProfileRepository? profileRepository;
 
   const MitigationPage({
     super.key,
@@ -32,6 +33,7 @@ class MitigationPage extends StatefulWidget {
     this.observationsRepository,
     this.apiRepository,
     this.selectedWeek,
+    this.profileRepository,
   });
 
   @override
@@ -49,6 +51,11 @@ class _MitigationPageState extends State<MitigationPage> {
   @override
   void initState() {
     super.initState();
+
+      _profileStream =
+      widget.profileRepository?.watchProfile() ??
+      Stream<UserProfile?>.value(null);
+      
     if (widget.apiRepository != null) {
       _liveFuture = _loadLive();
       _mitigationsFuture = widget.apiRepository!

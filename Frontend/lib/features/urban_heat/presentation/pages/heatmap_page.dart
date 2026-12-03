@@ -12,16 +12,18 @@ import '../../data/models/heatmap_observation.dart';
 import '../../data/models/urban_heat_api_models.dart';
 import '../../data/repositories/supabase_heatmap_repository.dart';
 import '../../data/repositories/urban_heat_api_repository.dart';
+import '../../../profile/domain/entities/user_profile.dart';
+import '../../../profile/domain/repositories/profile_repository.dart';
 
 enum ApiHeatLayer { lst, anomaly }
 
 class HeatmapPage extends StatefulWidget {
-  const HeatmapPage({super.key, this.repository, this.apiRepository});
+  const HeatmapPage({super.key, this.repository, this.apiRepository, this.profileRepository,});
 
   final HeatmapObservationRepository? repository;
   final UrbanHeatApiRepository? apiRepository;
+  final ProfileRepository? profileRepository;
 
-  final ProfileRepository profileRepository;
   @override
   State<HeatmapPage> createState() => _HeatmapPageState();
 }
@@ -38,10 +40,14 @@ class _HeatmapPageState extends State<HeatmapPage> {
   ApiHeatmapData? _lastApiData;
   Object? _apiError;
   bool _apiLoading = false;
+  late final Stream<UserProfile?> _profileStream;
 
   @override
   void initState() {
     super.initState();
+    _profileStream = widget.profileRepository?.watchProfile() ??
+    Stream<UserProfile?>.value(null);
+    
     if (widget.apiRepository != null) {
       _apiFuture = _loadApiHeatmap();
     } else {

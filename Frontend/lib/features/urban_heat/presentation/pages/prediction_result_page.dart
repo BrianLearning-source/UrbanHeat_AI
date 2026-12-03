@@ -5,9 +5,6 @@ import 'package:latlong2/latlong.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
-import '../../../../core/failures.dart';
-import '../../domain/entities/prediction.dart';
-import '../../domain/repositories/prediction_repository.dart';
 import '../../../profile/domain/entities/user_profile.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
@@ -26,11 +23,13 @@ class PredictionResultPage extends StatefulWidget {
     this.observationsRepository,
     this.apiRepository,
     this.predictionArgs,
+    this.profileRepository,
   });
 
   final HeatmapObservationRepository? observationsRepository;
   final UrbanHeatApiRepository? apiRepository;
   final Map<String, dynamic>? predictionArgs;
+  final ProfileRepository? profileRepository;
 
   @override
   State<PredictionResultPage> createState() => _PredictionResultPageState();
@@ -38,10 +37,15 @@ class PredictionResultPage extends StatefulWidget {
 
 class _PredictionResultPageState extends State<PredictionResultPage> {
   Future<ApiPrediction>? _apiFuture;
+  late final Stream<UserProfile?> _profileStream;
 
   @override
   void initState() {
     super.initState();
+    _profileStream =
+        widget.profileRepository?.watchProfile() ??
+        Stream<UserProfile?>.value(null);
+
     if (widget.apiRepository != null) {
       _apiFuture = _loadPrediction();
     }
@@ -98,7 +102,7 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: AppSpacing.xs),
-                    _buildHeader(context, prediction),
+                    _buildHeader(context),
                     const SizedBox(height: AppSpacing.md),
                     const _PredictionGaugeCard(),
                     const SizedBox(height: AppSpacing.lg),
@@ -117,8 +121,7 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                     const SizedBox(height: AppSpacing.lg),
                     DarkButton(
                       label: 'View Detailed Analysis →',
-                      onPressed: () =>
-                          context.go('/hotspots/area/12/factors'),
+                      onPressed: () => context.go('/hotspots/area/12/factors'),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     SoftButton(
@@ -196,7 +199,8 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                                     ),
                                     label: '#',
                                     title: 'Grid #${prediction.pointId}',
-                                    description: 'Model 1 predicted LST: '
+                                    description:
+                                        'Model 1 predicted LST: '
                                         '${prediction.model1.valueC?.toStringAsFixed(2) ?? 'N/A'} °C',
                                     color: AppColors.accent,
                                     value: prediction.model1.valueC,
@@ -205,9 +209,11 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                               height: 280,
                               showHeatSurface: false,
                               colorScaleLabel: 'Model 1 predicted LST (°C)',
-                              infoMessage: 'The marker is the real grid '
+                              infoMessage:
+                                  'The marker is the real grid '
                                   'coordinate used for inference.',
-                              emptyMessage: 'No coordinate was returned for '
+                              emptyMessage:
+                                  'No coordinate was returned for '
                                   'grid ${prediction.pointId}.',
                             ),
                             const SizedBox(height: AppSpacing.lg),
@@ -368,26 +374,6 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
       ],
     );
   }
-
-  Widget _buildErrorCard(String message) {
-    return InfoCard(
-      padding: AppSpacing.cardPaddingAll,
-      borderColor: AppColors.heatHigh,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.error_outline_rounded, color: AppColors.heatHigh),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              message,
-              style: AppTextStyles.body.copyWith(color: AppColors.primary),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _LivePredictionGaugeCard extends StatelessWidget {
@@ -421,8 +407,8 @@ class _LivePredictionGaugeCard extends StatelessWidget {
                 label: anomaly == null
                     ? 'MODEL 2 UNAVAILABLE'
                     : anomaly >= 0
-                        ? 'ABOVE-MEAN ANOMALY'
-                        : 'BELOW-MEAN ANOMALY',
+                    ? 'ABOVE-MEAN ANOMALY'
+                    : 'BELOW-MEAN ANOMALY',
                 showDot: true,
                 color: anomaly != null && anomaly >= 0
                     ? AppColors.heatHigh
@@ -476,7 +462,9 @@ class _LivePredictionGaugeCard extends StatelessWidget {
             children: [
               _GaugeMetricItem(
                 label: 'Model 2 anomaly',
-                value: anomaly == null ? 'N/A' : '${anomaly.toStringAsFixed(2)}°C',
+                value: anomaly == null
+                    ? 'N/A'
+                    : '${anomaly.toStringAsFixed(2)}°C',
               ),
               _GaugeMetricItem(
                 label: 'Grid point',
@@ -532,11 +520,11 @@ class _LivePredictionContext extends StatelessWidget {
                 icon: Icons.location_city_rounded,
                 label: 'Grid point',
                 title: 'Grid #${prediction.pointId} · Kota Malang',
-                subtitle: prediction.latitude == null ||
-                        prediction.longitude == null
+                subtitle:
+                    prediction.latitude == null || prediction.longitude == null
                     ? 'No coordinate returned'
                     : '${prediction.latitude!.toStringAsFixed(5)}, '
-                        '${prediction.longitude!.toStringAsFixed(5)}',
+                          '${prediction.longitude!.toStringAsFixed(5)}',
               ),
               const Divider(color: AppColors.border, height: AppSpacing.lg),
               _ContextRow(
@@ -552,7 +540,8 @@ class _LivePredictionContext extends StatelessWidget {
                 icon: Icons.storage_rounded,
                 label: 'Source table',
                 title: prediction.model1.sourceTable ?? 'Not reported',
-                subtitle: 'Model version: '
+                subtitle:
+                    'Model version: '
                     '${prediction.model1.modelVersion ?? 'not reported'}',
               ),
             ],
@@ -580,10 +569,7 @@ class _LiveModelDiagnostics extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Model Architecture',
-                style: AppTextStyles.caption,
-              ),
+              Text('Model Architecture', style: AppTextStyles.caption),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'Model 1: ${prediction.model1.modelVersion ?? 'not reported'} · '
@@ -687,9 +673,7 @@ class _GaugeMetricItem extends StatelessWidget {
 }
 
 class _SpatioTemporalContextSection extends StatelessWidget {
-  const _SpatioTemporalContextSection({required this.prediction});
-
-  final Prediction prediction;
+  const _SpatioTemporalContextSection();
 
   @override
   Widget build(BuildContext context) {
@@ -788,22 +772,16 @@ class _ContextRow extends StatelessWidget {
 }
 
 class _ModelDiagnosticsSection extends StatelessWidget {
-  const _ModelDiagnosticsSection({required this.prediction});
-
-  final Prediction prediction;
+  const _ModelDiagnosticsSection();
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = prediction.isDummy
-        ? AppColors.heatMedium
-        : AppColors.mitigation;
+    const statusColor = AppColors.heatMedium;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionTitle(
-          title: 'Model Diagnostics',
-        ),
+        SectionTitle(title: 'Model Diagnostics'),
         const SizedBox(height: AppSpacing.xs),
         InfoCard(
           padding: AppSpacing.cardPaddingAll,
@@ -827,9 +805,7 @@ class _ModelDiagnosticsSection extends StatelessWidget {
               Row(
                 children: [
                   Icon(
-                    prediction.isDummy
-                        ? Icons.info_outline_rounded
-                        : Icons.check_circle_rounded,
+                    Icons.info_outline_rounded,
                     size: AppSpacing.md,
                     color: statusColor,
                   ),

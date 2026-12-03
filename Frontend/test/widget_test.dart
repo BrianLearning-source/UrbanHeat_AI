@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:urbanheat_ai/features/urban_heat/domain/entities/prediction.dart';
-import 'package:urbanheat_ai/features/urban_heat/domain/repositories/prediction_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:urbanheat_ai/features/auth/domain/entities/app_user.dart';
@@ -49,7 +47,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Start the smoke flow at Home, where the navigation test begins.
-    expect(findTimeBasedGreeting('Nasywa'), findsOneWidget);
+    expect(greetingFinder('Nasywa'), findsOneWidget);
     expect(find.text('City-wide Heat\nOutlook (Kota\nMalang)'), findsOneWidget);
 
     // Scroll to and tap "Explore City Heatmap →" -> /heatmap
@@ -171,7 +169,7 @@ void main() {
     expect(authRepository.signUpName, 'Test User');
     expect(authRepository.signUpEmail, 'test@example.com');
     expect(authRepository.signUpPassword, 'password123');
-    expect(findTimeBasedGreeting('Nasywa'), findsOneWidget);
+    expect(greetingFinder('Nasywa'), findsOneWidget);
   });
 
   testWidgets('registration without a session remains unauthenticated', (
@@ -242,7 +240,7 @@ void main() {
 
       router.go('/onboarding');
       await tester.pumpAndSettle();
-      expect(findTimeBasedGreeting('Nasywa'), findsOneWidget);
+      expect(greetingFinder('Nasywa'), findsOneWidget);
     },
   );
 
@@ -291,6 +289,17 @@ void main() {
     expect(find.textContaining('Registration failed.'), findsOneWidget);
     expect(find.textContaining('sensitive test detail'), findsNothing);
   });
+}
+
+Finder greetingFinder(String userName) {
+  return find.byWidgetPredicate(
+    (widget) =>
+        widget is Text &&
+        RegExp(
+          '^Good (morning|afternoon|evening|night), '
+          '${RegExp.escape(userName)}\$',
+        ).hasMatch(widget.data ?? ''),
+  );
 }
 
 Future<void> _submitLogin(WidgetTester tester) async {
@@ -413,29 +422,3 @@ class _TestAuthRepository implements AuthRepository {
   Future<void> dispose() => _authChanges.close();
 }
 
-class _FakePredictionRepository implements PredictionRepository {
-  @override
-  Future<PredictionResult> predict({
-    required double latitude,
-    required double longitude,
-    required DateTime date,
-  }) async {
-    return (
-      data: Prediction(
-        latitude: latitude,
-        longitude: longitude,
-        date: date,
-        predictedLstCelsius: 34.8,
-        baseValueCelsius: 30.6,
-        riskLevel: 'ELEVATED',
-        factors: const [],
-        dimensions: const [],
-        mitigations: const [],
-        modelVersion: 'dummy-0.2',
-        isDummy: true,
-        generatedAt: DateTime.utc(2026, 11, 12),
-      ),
-      failure: null,
-    );
-  }
-}

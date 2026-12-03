@@ -13,8 +13,16 @@ import 'package:urbanheat_ai/shared/widgets/urban_heat_map.dart';
 import '../../../support/test_blank_tile_provider.dart';
 
 void main() {
-  setUp(() { UrbanHeatMap.testTileProvider = TestBlankTileProvider(); UrbanHeatMap.testTileUrlTemplate = testBlankTileUrlTemplate; UrbanHeatMap.disableMarkerPulseForTests = true; });
-  tearDown(() { UrbanHeatMap.testTileProvider = null; UrbanHeatMap.testTileUrlTemplate = null; UrbanHeatMap.disableMarkerPulseForTests = false; });
+  setUp(() {
+    UrbanHeatMap.testTileProvider = TestBlankTileProvider();
+    UrbanHeatMap.testTileUrlTemplate = testBlankTileUrlTemplate;
+    UrbanHeatMap.disableMarkerPulseForTests = true;
+  });
+  tearDown(() {
+    UrbanHeatMap.testTileProvider = null;
+    UrbanHeatMap.testTileUrlTemplate = null;
+    UrbanHeatMap.disableMarkerPulseForTests = false;
+  });
   testWidgets('HotspotsPage renders entities from a successful repository', (
     tester,
   ) async {
@@ -39,7 +47,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      const MaterialApp(home: HotspotsPage(repository: repository, profileRepository: MockProfileRepository(),)),
+      const MaterialApp(home: HotspotsPage(repository: repository)),
     );
     await tester.pumpAndSettle();
 
@@ -55,7 +63,7 @@ void main() {
     );
 
     await tester.pumpWidget(
-      const MaterialApp(home: HotspotsPage(repository: repository, profileRepository: MockProfileRepository(),  )),
+      const MaterialApp(home: HotspotsPage(repository: repository)),
     );
     await tester.pumpAndSettle();
 
