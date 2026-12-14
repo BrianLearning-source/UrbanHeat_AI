@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/notifications/push_notification_service.dart';
 import '../models/planning_model.dart';
+import 'notification_repository.dart';
 
 enum PlanningWriteResult { synced, localOnly }
 
@@ -141,11 +143,17 @@ class PlanningRepository {
   PlanningRepository({
     SharedPreferences? preferences,
     PlanningRemoteStore? remoteStore,
+    ReminderScheduler? reminderScheduler,
+    NotificationRepository? notifications,
   }) : _preferences = preferences,
-       _remoteStore = remoteStore ?? SupabasePlanningRemoteStore();
+       _remoteStore = remoteStore ?? SupabasePlanningRemoteStore(),
+       _reminderScheduler = reminderScheduler ?? pushNotificationService,
+       _notifications = notifications ?? notificationRepository;
 
   final SharedPreferences? _preferences;
   final PlanningRemoteStore _remoteStore;
+  final ReminderScheduler _reminderScheduler;
+  final NotificationRepository _notifications;
 
   Future<SharedPreferences> get _storage async =>
       _preferences ?? await SharedPreferences.getInstance();
@@ -258,6 +266,7 @@ class PlanningRepository {
         }
         await _persistLocal(existing, userId);
         await _removePending(userId, item.id);
+        await _syncReminderEffects(persistedItem, isNew: existingIndex < 0);
         return PlanningWriteResult.synced;
       } catch (error) {
         debugPrint('Unable to save remote planning; saving locally: $error');
@@ -274,7 +283,29 @@ class PlanningRepository {
       await _setPending(userId, item.id, 'upsert');
     }
     await _persistLocal(existing, userId);
+    await _syncReminderEffects(localItem, isNew: existingIndex < 0);
     return PlanningWriteResult.localOnly;
+  }
+
+  Future<void> _syncReminderEffects(
+    PlanningItem item, {
+    required bool isNew,
+  }) async {
+    if (item.status == PlanningStatus.completed) {
+      await _reminderScheduler.cancelReminder(item.id);
+      return;
+    }
+    await _reminderScheduler.scheduleReminder(item);
+    if (isNew) {
+      final dateKey = item.scheduledAt.toIso8601String().substring(0, 10);
+      await _notifications.recordEventNotificationIfNew(
+        type: 'planning',
+        title: 'Planning Reminder Scheduled',
+        message: '${item.title} scheduled for $dateKey.',
+        targetWeek: dateKey,
+        targetRoute: '/planning',
+      );
+    }
   }
 
   Future<PlanningWriteResult> deletePlanning(String id) async {
@@ -298,6 +329,7 @@ class PlanningRepository {
       await _setPending(userId, id, 'delete');
     }
     await _persistLocal(updated, userId);
+    await _reminderScheduler.cancelReminder(id);
     return synced ? PlanningWriteResult.synced : PlanningWriteResult.localOnly;
   }
 
@@ -307,6 +339,7 @@ class PlanningRepository {
     final index = plannings.indexWhere((planning) => planning.id == id);
     if (index < 0) return PlanningWriteResult.localOnly;
 
+    await _reminderScheduler.cancelReminder(id);
     final updatedAt = DateTime.now();
     var synced = false;
     if (userId != null) {

@@ -1,0 +1,3 @@
+feature_set,model,features,n_train,n_test,MAE,RMSE,R2
+A_baseline_location_time,Random Forest,"latitude, longitude, year, month, day_of_year, day_of_week",11643,3840,1.6214596847193972,2.1169290118153783,-0.01613484032097179
+A_baseline_location_time,Linear Regression,"latitude, longitude, year, month, day_of_year, day_of_week",11643,3840,2.5879348946632414,3.1415823622675605,-1.237874113910705

@@ -7,8 +7,11 @@ import 'package:latlong2/latlong.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../data/repositories/notification_repository.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
 import '../../../../shared/widgets/buttons.dart';
+import '../../../../shared/widgets/profile_action_menu.dart';
+import '../../../auth/domain/repositories/auth_repository.dart';
 // import '../../../../shared/widgets/heat_spectrum_bar.dart';
 import '../../../../shared/widgets/info_card.dart';
 import '../../../../shared/widgets/pill_badge.dart';
@@ -23,11 +26,15 @@ class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
     required this.userName,
+    this.avatarUrl,
+    this.authRepository,
     this.apiRepository,
     this.heatIntensityRepository,
   });
 
   final String userName;
+  final String? avatarUrl;
+  final AuthRepository? authRepository;
   final UrbanHeatApiRepository? apiRepository;
   final HeatIntensityRepository? heatIntensityRepository;
 
@@ -53,16 +60,54 @@ class _HomePageState extends State<HomePage> {
       throw StateError('No week with data for both models is available.');
     }
     weeks.sort();
-    final week = weeks.last;
-    final heatmap = await repository.heatmap(week: week);
-    final values = validPredictedLstValues(heatmap.points);
-    final mean = meanPredictedLstC(heatmap.points);
+    DateTime selectedWeek = weeks.last;
+    ApiHeatmapData selectedHeatmap = await repository.heatmap(
+      week: selectedWeek,
+    );
+    var values = validPredictedLstValues(selectedHeatmap.points);
+    if (values.isEmpty && weeks.length > 1) {
+      for (var i = weeks.length - 2; i >= 0; i--) {
+        final candidateWeek = weeks[i];
+        final candidateHeatmap = await repository.heatmap(week: candidateWeek);
+        final candidateValues = validPredictedLstValues(candidateHeatmap.points);
+        if (candidateValues.isNotEmpty) {
+          selectedWeek = candidateWeek;
+          selectedHeatmap = candidateHeatmap;
+          values = candidateValues;
+          break;
+        }
+      }
+    }
+    final mean = meanPredictedLstC(selectedHeatmap.points);
+    if (values.isNotEmpty) {
+      final weekKey =
+          '${selectedWeek.year.toString().padLeft(4, '0')}-'
+          '${selectedWeek.month.toString().padLeft(2, '0')}-'
+          '${selectedWeek.day.toString().padLeft(2, '0')}';
+      unawaited(
+        notificationRepository.recordEventNotificationIfNew(
+          type: 'prediction_update',
+          title: 'Weekly Model Data Updated',
+          message:
+              'Model 1 & Model 2 predictions for Kota Malang are available for week $weekKey.',
+          targetWeek: weekKey,
+          targetRoute: '/heatmap',
+        ),
+      );
+    }
     return _CityOutlook(
-      week: week,
+      week: selectedWeek,
       meanLstC: mean,
       pointCount: values.length,
-      heatmap: heatmap,
+      heatmap: selectedHeatmap,
     );
+  }
+
+  void _retryOutlook() {
+    if (widget.apiRepository == null) return;
+    setState(() {
+      _outlookFuture = _loadOutlook();
+    });
   }
 
   @override
@@ -75,7 +120,13 @@ class _HomePageState extends State<HomePage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const AppTopBar(),
+              AppTopBar(
+                avatarUrl: widget.avatarUrl,
+                onProfileTap: () => showProfileActionMenu(
+                  context: context,
+                  authRepository: widget.authRepository,
+                ),
+              ),
               Padding(
                 padding: AppSpacing.screenPaddingH,
                 child: Column(
@@ -84,7 +135,10 @@ class _HomePageState extends State<HomePage> {
                     const SizedBox(height: AppSpacing.xs),
                     _HomeGreetingHeader(userName: widget.userName),
                     const SizedBox(height: AppSpacing.md),
-                    _HeroOutlookCard(outlookFuture: _outlookFuture),
+                    _HeroOutlookCard(
+                      outlookFuture: _outlookFuture,
+                      onRetry: _retryOutlook,
+                    ),
                     const SizedBox(height: AppSpacing.lg),
                     if (widget.heatIntensityRepository != null)
                       _SurfaceHeatIntensityCard(
@@ -99,8 +153,6 @@ class _HomePageState extends State<HomePage> {
                     _QuickActionsSection(
                       useLiveApi: widget.apiRepository != null,
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    const _CanopyImpactBanner(),
                   ],
                 ),
               ),
@@ -210,6 +262,7 @@ class _HomeGreetingHeaderState extends State<_HomeGreetingHeader> {
   @override
   void initState() {
     super.initState();
+    unawaited(notificationRepository.getUnreadCount());
 
     // Periksa waktu setiap satu menit.
     _greetingTimer = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -260,41 +313,53 @@ class _HomeGreetingHeaderState extends State<_HomeGreetingHeader> {
         Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: () => context.push('/notifications'),
+            onTap: () async {
+              await context.push('/notifications');
+              if (mounted) {
+                unawaited(notificationRepository.getUnreadCount());
+              }
+            },
             borderRadius: AppSpacing.roundedSm,
-            child: SizedBox(
-              width: AppSpacing.xl,
-              height: AppSpacing.xl,
-              child: Stack(
-                children: [
-                  Container(
-                    width: AppSpacing.xl,
-                    height: AppSpacing.xl,
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: AppSpacing.roundedSm,
-                      border: Border.all(color: AppColors.border, width: 1),
-                    ),
-                    child: const Icon(
-                      Icons.notifications_outlined,
-                      color: AppColors.primary,
-                      size: AppSpacing.md,
-                    ),
-                  ),
-                  Positioned(
-                    right: AppSpacing.xs,
-                    top: AppSpacing.xs,
-                    child: Container(
-                      width: AppSpacing.xs,
-                      height: AppSpacing.xs,
-                      decoration: const BoxDecoration(
-                        color: AppColors.accent,
-                        shape: BoxShape.circle,
+            child: ValueListenableBuilder<int>(
+              valueListenable: notificationRepository.unreadCountNotifier,
+              builder: (context, unreadCount, _) {
+                return SizedBox(
+                  width: AppSpacing.xl,
+                  height: AppSpacing.xl,
+                  child: Stack(
+                    children: [
+                      Container(
+                        width: AppSpacing.xl,
+                        height: AppSpacing.xl,
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: AppSpacing.roundedSm,
+                          border: Border.all(color: AppColors.border, width: 1),
+                        ),
+                        child: const Icon(
+                          Icons.notifications_outlined,
+                          color: AppColors.primary,
+                          size: AppSpacing.md,
+                        ),
                       ),
-                    ),
+                      if (unreadCount > 0)
+                        Positioned(
+                          key: const Key('home_notification_unread_badge'),
+                          right: AppSpacing.xs,
+                          top: AppSpacing.xs,
+                          child: Container(
+                            width: AppSpacing.xs,
+                            height: AppSpacing.xs,
+                            decoration: const BoxDecoration(
+                              color: AppColors.accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ),
@@ -304,9 +369,10 @@ class _HomeGreetingHeaderState extends State<_HomeGreetingHeader> {
 }
 
 class _HeroOutlookCard extends StatelessWidget {
-  const _HeroOutlookCard({this.outlookFuture});
+  const _HeroOutlookCard({this.outlookFuture, this.onRetry});
 
   final Future<_CityOutlook>? outlookFuture;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -370,11 +436,28 @@ class _HeroOutlookCard extends StatelessWidget {
                   );
                 }
                 if (snapshot.hasError || !snapshot.hasData) {
-                  return Text(
-                    'City-wide outlook unavailable.',
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.surface.withValues(alpha: 0.7),
-                    ),
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'City-wide outlook unavailable. Please check the backend connection and try again.',
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.surface.withValues(alpha: 0.8),
+                        ),
+                      ),
+                      if (onRetry != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        TextButton.icon(
+                          onPressed: onRetry,
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.surface,
+                            padding: EdgeInsets.zero,
+                          ),
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ],
                   );
                 }
                 final outlook = snapshot.data!;
@@ -991,22 +1074,32 @@ class _LatestObservationCard extends StatelessWidget {
                       );
                     }
                     final point = points.first;
+                    final centerLat =
+                        points.map((p) => p.latitude).reduce((a, b) => a + b) /
+                        points.length;
+                    final centerLon =
+                        points.map((p) => p.longitude).reduce((a, b) => a + b) /
+                        points.length;
                     final samples = buildHeatSurfaceSamples(
                       points,
                       (item) => item.predictedLstC,
                     );
                     return UrbanHeatMap(
                       height: 140,
-                      initialCenter: LatLng(point.latitude, point.longitude),
-                      initialZoom: 11,
+                      initialCenter: LatLng(centerLat, centerLon),
+                      initialZoom: 11.8,
+                      minZoom: 11.0,
                       heatSurfaceSamples: samples,
                       showHeatSurface: samples.length >= 2,
                       colorScaleLabel: 'Model 1 predicted LST (°C)',
                       markers: [
                         UrbanHeatMapMarker(
                           point: LatLng(point.latitude, point.longitude),
-                          label: '#',
+                          label: '',
                           title: 'Grid #${point.pointId}',
+                          pointId: point.pointId,
+                          model1LstC: point.predictedLstC,
+                          model2AnomalyC: point.predictedAnomalyC,
                           description:
                               'Model 1 predicted LST: ${point.predictedLstC?.toStringAsFixed(2) ?? 'N/A'} °C',
                           value: point.predictedLstC,
@@ -1174,69 +1267,6 @@ class _QuickActionTile extends StatelessWidget {
             Icons.chevron_right_rounded,
             color: AppColors.textSecondary,
             size: AppSpacing.lg,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CanopyImpactBanner extends StatelessWidget {
-  const _CanopyImpactBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: AppColors.mitigation.withValues(alpha: 0.1),
-        borderRadius: AppSpacing.roundedMd,
-        border: Border.all(
-          color: AppColors.mitigation.withValues(alpha: 0.25),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: AppSpacing.xl,
-            height: AppSpacing.xl,
-            decoration: BoxDecoration(
-              color: AppColors.mitigation.withValues(alpha: 0.2),
-              borderRadius: AppSpacing.roundedSm,
-            ),
-            child: const Icon(
-              Icons.park_rounded,
-              color: AppColors.mitigation,
-              size: AppSpacing.md,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Urban Canopy & High Albedo Impact',
-                  style: AppTextStyles.body.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primary,
-                  ),
-                ),
-                Text(
-                  'Building albedo & sparse canopy density',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Icon(
-            Icons.info_outline_rounded,
-            color: AppColors.textSecondary,
-            size: AppSpacing.md,
           ),
         ],
       ),

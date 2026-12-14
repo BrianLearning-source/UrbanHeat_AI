@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from .config import settings
 from .repositories.supabase import RepositoryError
-from .routes import health, weeks, heatmap, predict, points, observations, hotspots
+from .routes import health, weeks, heatmap, predict, points, observations, hotspots, notifications
 
 app = FastAPI(title="UrbanHeat AI Backend", version="0.1.0")
 app.add_middleware(
@@ -32,3 +32,4 @@ app.include_router(predict.router)
 app.include_router(points.router)
 app.include_router(observations.router)
 app.include_router(hotspots.router)
+app.include_router(notifications.router)

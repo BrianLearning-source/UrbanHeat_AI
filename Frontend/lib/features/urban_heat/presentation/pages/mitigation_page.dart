@@ -16,6 +16,7 @@ import '../../../../shared/widgets/urban_heat_map.dart';
 import '../../data/repositories/supabase_heatmap_repository.dart';
 import '../../data/repositories/urban_heat_api_repository.dart';
 import '../../data/models/urban_heat_api_models.dart';
+import '../../data/services/urban_heat_pdf_report_service.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 
 class MitigationPage extends StatefulWidget {
@@ -45,6 +46,33 @@ class _MitigationPageState extends State<MitigationPage> {
   List<Mitigation> _mitigations = const [];
   bool _loading = true;
   bool _failed = false;
+  bool _exportingPdf = false;
+  static const _pdfService = UrbanHeatPdfReportService();
+
+  Future<void> _exportPdf(ApiPrediction prediction) async {
+    if (_exportingPdf) return;
+    setState(() => _exportingPdf = true);
+    try {
+      final savedTarget = await _pdfService.exportAndDownload(
+        prediction: prediction,
+        mitigations: _mitigations,
+        mitigationLoadFailed: _failed,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF report exported: $savedTarget')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF export failed: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _exportingPdf = false);
+      }
+    }
+  }
   Future<_LiveMitigationData>? _liveFuture;
   Future<List<Mitigation>>? _mitigationsFuture;
 
@@ -317,17 +345,13 @@ class _MitigationPageState extends State<MitigationPage> {
                             const SizedBox(height: AppSpacing.md),
                             const SizedBox(height: AppSpacing.md),
                             DarkButton(
-                              label: 'PDF export unavailable',
+                              label: _exportingPdf
+                                  ? 'Generating PDF Report...'
+                                  : 'Export PDF Report',
                               icon: Icons.picture_as_pdf_outlined,
-                              onPressed: () {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'PDF export is not implemented in this app.',
-                                    ),
-                                  ),
-                                );
-                              },
+                              onPressed: _exportingPdf
+                                  ? null
+                                  : () => _exportPdf(prediction),
                             ),
                             const SizedBox(height: AppSpacing.sm),
                             SoftButton(

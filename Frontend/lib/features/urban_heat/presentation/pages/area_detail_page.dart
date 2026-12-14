@@ -8,10 +8,12 @@ import '../../../../app/theme/app_text_styles.dart';
 import '../../../../shared/widgets/info_card.dart';
 import '../../../../shared/widgets/section_title.dart';
 import '../../../../shared/widgets/auth_widgets.dart';
+import '../../../../shared/widgets/buttons.dart';
 import '../../../../shared/widgets/urban_heat_map.dart';
 import '../../data/repositories/supabase_heatmap_repository.dart';
 import '../../data/repositories/urban_heat_api_repository.dart';
 import '../../data/models/urban_heat_api_models.dart';
+import '../../data/services/urban_heat_pdf_report_service.dart';
 
 class AreaDetailPage extends StatefulWidget {
   const AreaDetailPage({
@@ -33,6 +35,37 @@ class AreaDetailPage extends StatefulWidget {
 
 class _AreaDetailPageState extends State<AreaDetailPage> {
   Future<_LiveAreaData>? _liveFuture;
+  bool _exportingPdf = false;
+  static const _pdfService = UrbanHeatPdfReportService();
+
+  Future<void> _exportPdf(_LiveAreaData data) async {
+    if (_exportingPdf) return;
+    setState(() => _exportingPdf = true);
+    try {
+      final mitigationsResult = await widget.apiRepository!.getMitigations(
+        widget.gridId,
+      );
+      final savedTarget = await _pdfService.exportAndDownload(
+        prediction: data.prediction,
+        mitigations: mitigationsResult.data ?? const [],
+        mitigationLoadFailed: mitigationsResult.failure != null,
+        observations: data.observations,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF report exported: $savedTarget')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF export failed: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _exportingPdf = false);
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -143,9 +176,10 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                       return const Center(child: CircularProgressIndicator());
                     }
                     if (snapshot.hasError || !snapshot.hasData) {
+                      debugPrint('AreaDetailPage load error: ${snapshot.error}');
                       return InfoCard(
                         child: Text(
-                          'Live data unavailable: ${snapshot.error ?? 'unknown error'}',
+                          'Unable to load area details right now. Please check your connection and try again.',
                           style: AppTextStyles.caption,
                         ),
                       );
@@ -287,6 +321,16 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                           onPressed: () => context.go(
                             '/hotspots/area/${widget.gridId}/mitigation',
                           ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        DarkButton(
+                          label: _exportingPdf
+                              ? 'Generating PDF Report...'
+                              : 'Export PDF Report',
+                          icon: Icons.picture_as_pdf_outlined,
+                          onPressed: _exportingPdf
+                              ? null
+                              : () => _exportPdf(data),
                         ),
                       ],
                     );

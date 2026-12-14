@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'app/app.dart';
+import 'app/router.dart';
 import 'core/config/bootstrap.dart';
+import 'core/notifications/push_notification_service.dart';
 
 Future<void> main() async {
   // Menyiapkan Flutter sebelum menjalankan widget pertama aplikasi.
@@ -20,6 +24,11 @@ Future<void> main() async {
   // Membaca konfigurasi, memvalidasi, dan menginisialisasikan Supabase ke Flutter.
   try {
     await bootstrap();
+    unawaited(
+      pushNotificationService.initialize(
+        onNavigate: (route) => appRouter.go(route),
+      ),
+    );
     runApp(const UrbanHeatApp());
   } catch (error, stackTrace) {
     debugPrint('UrbanHeat AI startup failed. See the stack trace for details.');

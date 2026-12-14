@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = Field(default="")
     aqua_share_fallback: float | None = Field(default=None, ge=0.0, le=1.0)
     cors_allow_origins: str = Field(default="")
+    notification_dispatch_secret: str = Field(default="")
+    fcm_service_account_json: str = Field(default="")
+    notification_dispatch_lease_seconds: int = Field(default=120, ge=1)
+    notification_dispatch_max_attempts: int = Field(default=5, ge=1)
+    notification_dispatch_retry_delay_seconds: int = Field(default=60, ge=0)
     model_dir: Path = PACKAGE_DIR / "models"
 
     model_config = SettingsConfigDict(

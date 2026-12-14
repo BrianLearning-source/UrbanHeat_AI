@@ -189,6 +189,16 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                             ),
                             const SizedBox(height: AppSpacing.xs),
                             UrbanHeatMap(
+                              initialCenter:
+                                  prediction.latitude != null &&
+                                      prediction.longitude != null
+                                  ? LatLng(
+                                      prediction.latitude!,
+                                      prediction.longitude!,
+                                    )
+                                  : null,
+                              initialZoom: 14.5,
+                              minZoom: 11.5,
                               markers: [
                                 if (prediction.latitude != null &&
                                     prediction.longitude != null)
@@ -197,7 +207,10 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                                       prediction.latitude!,
                                       prediction.longitude!,
                                     ),
-                                    label: '#',
+                                    label: '',
+                                    pointId: prediction.pointId,
+                                    model1LstC: prediction.model1.valueC,
+                                    model2AnomalyC: prediction.model2.valueC,
                                     title: 'Grid #${prediction.pointId}',
                                     description:
                                         'Model 1 predicted LST: '
@@ -209,6 +222,36 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                               height: 280,
                               showHeatSurface: false,
                               colorScaleLabel: 'Model 1 predicted LST (°C)',
+                              selectedLocationInfo: Container(
+                                padding: AppSpacing.cardPaddingAll,
+                                decoration: BoxDecoration(
+                                  color: AppColors.background,
+                                  borderRadius: AppSpacing.roundedSm,
+                                  border: Border.all(color: AppColors.border),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Grid #${prediction.pointId} · Prediction Summary',
+                                      style: AppTextStyles.body.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: AppSpacing.xs),
+                                    Text(
+                                      'Model 1 (Absolute LST): '
+                                      '${prediction.model1.valueC != null ? '${prediction.model1.valueC!.toStringAsFixed(2)} °C' : 'Unavailable (${prediction.model1.status})'}',
+                                      style: AppTextStyles.caption,
+                                    ),
+                                    Text(
+                                      'Model 2 (Spatial Anomaly): '
+                                      '${prediction.model2.valueC != null ? '${prediction.model2.valueC! >= 0 ? '+' : ''}${prediction.model2.valueC!.toStringAsFixed(2)} °C' : 'Unavailable (${prediction.model2.status})'}',
+                                      style: AppTextStyles.caption,
+                                    ),
+                                  ],
+                                ),
+                              ),
                               infoMessage:
                                   'The marker is the real grid '
                                   'coordinate used for inference.',
@@ -580,35 +623,50 @@ class _LiveModelDiagnostics extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                prediction.model1.notes.isEmpty
-                    ? 'Outputs come from the authoritative local model bundles.'
-                    : prediction.model1.notes.join(' '),
+                'Bundle status: '
+                'Model 1 ${prediction.model1.modelVersion != null ? 'Loaded' : 'Not loaded'} · '
+                'Model 2 ${prediction.model2.modelVersion != null ? 'Loaded' : 'Not loaded'}.',
                 style: AppTextStyles.caption.copyWith(
                   color: AppColors.textSecondary,
                 ),
               ),
+              if (prediction.warnings.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs),
+                ...prediction.warnings.map(
+                  (warning) => Text(
+                    '• $warning',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
               Row(
                 children: [
                   Expanded(
                     child: _DiagnosticMetricBox(
-                      label: 'Model 1',
-                      value: prediction.model1.isAvailable
-                          ? 'Ready'
-                          : prediction.model1.status,
-                      status: prediction.model1.unit ?? '°C',
-                      statusColor: AppColors.mitigation,
+                      label: 'Model 1 (LST)',
+                      value: _predictionStatusLabel(prediction.model1),
+                      status: prediction.model1.modelVersion != null
+                          ? 'Bundle: Loaded · ${prediction.model1.unit ?? '°C'}'
+                          : 'Bundle: Not loaded',
+                      statusColor: prediction.model1.isAvailable
+                          ? AppColors.mitigation
+                          : AppColors.heatHigh,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: _DiagnosticMetricBox(
-                      label: 'Model 2',
-                      value: prediction.model2.isAvailable
-                          ? 'Ready'
-                          : prediction.model2.status,
-                      status: prediction.model2.unit ?? '°C',
-                      statusColor: AppColors.accent,
+                      label: 'Model 2 (Anomaly)',
+                      value: _predictionStatusLabel(prediction.model2),
+                      status: prediction.model2.modelVersion != null
+                          ? 'Bundle: Loaded · ${prediction.model2.unit ?? '°C'}'
+                          : 'Bundle: Not loaded',
+                      statusColor: prediction.model2.isAvailable
+                          ? AppColors.accent
+                          : AppColors.heatHigh,
                     ),
                   ),
                 ],
@@ -618,6 +676,17 @@ class _LiveModelDiagnostics extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  String _predictionStatusLabel(ApiModelOutput model) {
+    final normalizedStatus = model.status.toLowerCase();
+    if (normalizedStatus.contains('skip')) {
+      return 'Skipped';
+    }
+    if (model.isAvailable && model.valueC != null && model.valueC!.isFinite) {
+      return 'Prediction available';
+    }
+    return 'Unavailable (${model.status})';
   }
 }
 

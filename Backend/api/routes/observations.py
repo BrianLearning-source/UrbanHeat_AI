@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 
 from ..dependencies import get_repository
-from ..repositories.supabase import OBSERVATION_TABLES
+from ..repositories.supabase import OBSERVATION_TABLES, RepositoryError
 from ..schemas import Observation, ObservationsResponse
 
 router = APIRouter(tags=["observations"])
@@ -53,6 +53,24 @@ def get_observations(
     rows, truncated = repository.fetch_observations(
         source_table=source, limit=limit, point_id=point_id, since=since
     )
+    needs_coords = any(
+        _finite(row.get("point_id")) is not None
+        and (_finite(row.get("latitude")) is None or _finite(row.get("longitude")) is None)
+        for row in rows
+    )
+    point_coords: dict[int, tuple[float, float]] = {}
+    if needs_coords:
+        try:
+            grid_rows = repository.fetch_grid_points()
+        except RepositoryError:
+            grid_rows = repository.fetch_grid_points_from_model_tables()
+        for grid_row in grid_rows:
+            pid = _finite(grid_row.get("point_id"))
+            lat = _finite(grid_row.get("latitude"))
+            lon = _finite(grid_row.get("longitude"))
+            if pid is not None and lat is not None and lon is not None:
+                point_coords[int(pid)] = (lat, lon)
+
     observations: list[Observation] = []
     for row in rows:
         date_value = next(
@@ -65,16 +83,27 @@ def get_observations(
             (row[name] for name in SOURCE_COLUMNS if name in row and row[name]),
             None,
         )
+        parsed_point_id = (
+            int(point_id_value)
+            if (point_id_value := _finite(row.get("point_id"))) is not None
+            else None
+        )
+        latitude = _finite(row.get("latitude"))
+        longitude = _finite(row.get("longitude"))
+        if (
+            (latitude is None or longitude is None)
+            and parsed_point_id is not None
+            and parsed_point_id in point_coords
+        ):
+            grid_lat, grid_lon = point_coords[parsed_point_id]
+            latitude = latitude if latitude is not None else grid_lat
+            longitude = longitude if longitude is not None else grid_lon
         observations.append(
             Observation(
                 date=date_value,
-                point_id=(
-                    int(point_id_value)
-                    if (point_id_value := _finite(row.get("point_id"))) is not None
-                    else None
-                ),
-                latitude=_finite(row.get("latitude")),
-                longitude=_finite(row.get("longitude")),
+                point_id=parsed_point_id,
+                latitude=latitude,
+                longitude=longitude,
                 value_c=_finite(raw_value),
                 value_column=value_column,
                 source_table=source,
@@ -89,7 +118,7 @@ def get_observations(
         rows=observations,
         notes=[
             "Rows are stored observations, not model predictions.",
-            f"Read via SELECT from {source}; values are reported under their "
-            "original column name without unit conversion.",
+            f"Read via SELECT from {source}; missing coordinates are enriched "
+            "from urban_heat_grid_points by point_id without unit conversion.",
         ],
     )

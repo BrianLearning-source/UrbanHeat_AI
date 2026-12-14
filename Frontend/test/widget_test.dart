@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:urbanheat_ai/features/auth/domain/entities/app_user.dart';
 import 'package:urbanheat_ai/features/auth/domain/repositories/auth_repository.dart';
 import 'package:urbanheat_ai/app/app.dart';
@@ -16,6 +17,7 @@ import 'support/test_blank_tile_provider.dart';
 
 void main() {
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     UrbanHeatMap.testTileProvider = TestBlankTileProvider();
     UrbanHeatMap.testTileUrlTemplate = testBlankTileUrlTemplate;
     UrbanHeatMap.disableMarkerPulseForTests = true;

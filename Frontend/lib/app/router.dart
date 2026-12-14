@@ -22,6 +22,8 @@ import '../features/auth/presentation/pages/login_page.dart';
 import '../features/auth/presentation/pages/register_page.dart';
 import '../features/auth/domain/entities/app_user.dart';
 import '../features/profile/presentation/pages/edit_profile_page.dart';
+import '../features/profile/presentation/pages/privacy_policy_page.dart';
+import '../features/profile/presentation/pages/project_info_page.dart';
 import '../features/auth/presentation/pages/change_password_page.dart';
 import '../features/onboarding/presentation/pages/splash_pages.dart';
 import '../features/onboarding/presentation/pages/onboarding_pages.dart';
@@ -30,7 +32,9 @@ import '../features/onboarding/domain/repositories/onboarding_repository.dart';
 import '../features/profile/domain/repositories/profile_repository.dart';
 import '../features/urban_heat/data/repositories/mock_urban_heat_repository.dart';
 import '../features/urban_heat/data/repositories/supabase_heatmap_repository.dart';
+import '../features/urban_heat/data/repositories/urban_heat_api_heat_intensity_repository.dart';
 import '../features/urban_heat/data/repositories/urban_heat_api_repository.dart';
+import '../features/urban_heat/domain/repositories/heat_intensity_repository.dart';
 import '../features/urban_heat/domain/repositories/urban_heat_repository.dart';
 import '../shared/widgets/app_bottom_nav.dart';
 import '../features/auth/domain/repositories/auth_repository.dart';
@@ -72,8 +76,12 @@ GoRouter createAppRouter({
   ProfileRepository? profile,
   OnboardingRepository? onboarding,
   UrbanHeatApiRepository? apiRepository,
+  HeatIntensityRepository? heatIntensityRepository,
 }) {
   final liveApi = useLiveApi ? (apiRepository ?? urbanHeatApiRepository) : null;
+  final heatIntensityRepo =
+      heatIntensityRepository ??
+      (liveApi != null ? UrbanHeatApiHeatIntensityRepository(liveApi) : null);
   final heatmapRepo = heatmapRepository ?? heatmapObservationRepository;
   final urbanHeatRepo = urbanHeatRepository ?? urbanHeatFeatureRepository;
   final profileRepo = profile ?? const MockProfileRepository();
@@ -175,6 +183,14 @@ GoRouter createAppRouter({
             ChangePasswordScreen(authRepository: authRepository),
       ),
       GoRoute(
+        path: '/project-info',
+        builder: (context, state) => const ProjectInfoPage(),
+      ),
+      GoRoute(
+        path: '/privacy-policy',
+        builder: (context, state) => const PrivacyPolicyPage(),
+      ),
+      GoRoute(
         path: '/notifications',
         builder: (context, state) => const NotificationCenterPage(),
       ),
@@ -207,7 +223,10 @@ GoRouter createAppRouter({
                 path: '/home',
                 builder: (context, state) => HomePage(
                   userName: profileRepo.getProfile().data?.name ?? 'Nasywa',
+                  avatarUrl: profileRepo.getProfile().data?.avatarUrl,
+                  authRepository: authRepository,
                   apiRepository: liveApi,
+                  heatIntensityRepository: heatIntensityRepo,
                 ),
               ),
             ],

@@ -1,0 +1,104 @@
+{
+  "experiment_id": "absolute-lst-location-calendar-v1",
+  "status": "runner_ready_not_run_on_candidate_dataset",
+  "dataset": {
+    "path": "ML2/malang_urbanheat_dataset_with_road_density_1year.csv",
+    "sha256": "5867b76ff23e78a5721432099f88dcd9d8d6bf6d82aa21af9ed55cb251b6b70b",
+    "expected_rows": 15489,
+    "target_column": "lst_celsius",
+    "target_unit": null,
+    "target_unit_evidence": "UNKNOWN",
+    "source_provenance": "UNKNOWN",
+    "duplicate_key": [
+      "point_id",
+      "observation_date"
+    ],
+    "suspicious_value_threshold": {
+      "column": "lst_celsius",
+      "operator": "<",
+      "value": 10.0,
+      "action": "report_only_do_not_filter"
+    }
+  },
+  "features": {
+    "sources": [
+      "latitude",
+      "longitude",
+      "observation_date"
+    ],
+    "derived": [
+      "month",
+      "month_sin",
+      "month_cos",
+      "day_of_year_sin",
+      "day_of_year_cos"
+    ],
+    "excluded_until_verified": [
+      "ndvi_mean",
+      "ndbi",
+      "precipitation",
+      "road_density_km_per_km2"
+    ]
+  },
+  "validation": {
+    "spatial": {
+      "method": "coordinate-group holdout",
+      "test_size": 0.2,
+      "random_state": 42
+    },
+    "spatial_block": {
+      "method": "fixed-origin latitude-longitude grid blocks",
+      "block_size_degrees": 0.02,
+      "test_size": 0.2,
+      "random_state": 42,
+      "limitations": [
+        "Approximate 2.2 km cells at the Malang latitude; longitude width varies with latitude.",
+        "Neighboring blocks may be adjacent; this split does not establish spatial independence."
+      ]
+    },
+    "temporal": {
+      "method": "latest-distinct-dates holdout",
+      "test_size": 0.2
+    },
+    "metrics": [
+      "mae",
+      "rmse",
+      "r2",
+      "prediction_bias"
+    ],
+    "preprocessing_fit_scope": "training_partition_only",
+    "baseline_fit_scope": "training_partition_only"
+  },
+  "models": {
+    "historical_climatology": {
+      "location_season": "latitude_longitude_month_median",
+      "fallbacks": [
+        "training_month_median",
+        "training_global_median"
+      ]
+    },
+    "linear_regression": {},
+    "random_forest": {
+      "n_estimators": 300,
+      "min_samples_leaf": 2,
+      "random_state": 42,
+      "n_jobs": -1
+    },
+    "xgboost": {
+      "enabled": false,
+      "reason": "Not requested for this preparation phase."
+    }
+  },
+  "calibration_boundary": "Prediction infrastructure only; not physical sensor calibration or bias correction.",
+  "experiment_runner": {
+    "module": "Backend.ml.runner",
+    "default_split": "chronological",
+    "candidate_dataset_experiment_performed": false,
+    "outputs": [
+      "predictions.csv",
+      "metrics.json",
+      "metadata.json"
+    ],
+    "output_directories_must_not_already_exist": true
+  }
+}

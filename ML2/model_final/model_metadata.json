@@ -1,0 +1,28 @@
+{
+  "model_name": "Linear Regression",
+  "features": [
+    "ndvi_mean"
+  ],
+  "target": "lst_anom (LST - median kota pada tanggal dan satelit yang sama, derajat C)",
+  "training_rows": 13188,
+  "unique_locations": 116,
+  "intercept": 2.2363894064169667,
+  "coefficient_ndvi": -6.6739201274991204,
+  "validation": {
+    "method": "5-fold spatial block CV (blok 0.03 derajat)",
+    "oof_r2": 0.5281,
+    "oof_rmse": 0.8682,
+    "oof_mae": 0.6494
+  },
+  "cleaning": {
+    "min_points_per_group": 70,
+    "max_abs_anom": 6.0,
+    "bad_group_min_flags": 20
+  },
+  "period": [
+    "2025-10-13",
+    "2026-10-10"
+  ],
+  "scope": "Kota Malang, grid 1 km; berlaku untuk kondisi cerah (MODIS LST), terutama musim kemarau",
+  "note": "Metrik validasi adalah out-of-fold. Jangan memperlakukan prediksi pada data latih sebagai hasil validasi."
+}

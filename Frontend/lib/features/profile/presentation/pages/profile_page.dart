@@ -7,10 +7,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../core/notifications/logout_flow.dart';
+import '../../../../core/notifications/push_notification_service.dart';
+import '../../../../data/repositories/notification_repository.dart';
 import '../../domain/repositories/profile_repository.dart';
 import '../../../auth/domain/repositories/auth_repository.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
 import '../../../../shared/widgets/info_card.dart';
+import '../../../../shared/widgets/profile_action_menu.dart';
 import 'edit_profile_page.dart';
 
 class ProfilePage extends StatefulWidget {
@@ -60,9 +64,18 @@ class _ProfilePageState extends State<ProfilePage> {
     setState(() => _isSigningOut = true);
 
     try {
-      await widget.authRepository.signOut();
-      router.go(
-        Uri(path: '/login', queryParameters: {'from': '/home'}).toString(),
+      await performAuthenticatedLogout(widget.authRepository);
+      if (!widget.authRepository.isAuthenticated) {
+        router.go(
+          Uri(path: '/login', queryParameters: {'from': '/home'}).toString(),
+        );
+        return;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Sign out did not complete. Please try again.'),
+        ),
       );
     } on AuthException catch (error) {
       if (!mounted) return;
@@ -90,7 +103,13 @@ class _ProfilePageState extends State<ProfilePage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AppTopBar(avatarUrl: _avatarUrl),
+              AppTopBar(
+                avatarUrl: _avatarUrl,
+                onProfileTap: () => showProfileActionMenu(
+                  context: context,
+                  authRepository: widget.authRepository,
+                ),
+              ),
               Padding(
                 padding: AppSpacing.screenPaddingH,
                 child: Column(
@@ -194,7 +213,83 @@ class _ProfileSettingsCard extends StatefulWidget {
 }
 
 class _ProfileSettingsCardState extends State<_ProfileSettingsCard> {
-  bool _notificationsEnabled = true;
+  bool _inAppEnabled = true;
+  bool _pushEnabled = true;
+  bool _loadingPreferences = true;
+  bool _savingInApp = false;
+  bool _savingPush = false;
+  bool _systemPermissionGranted = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadPreferences());
+  }
+
+  Future<void> _loadPreferences() async {
+    NotificationPreferences? preferences;
+    try {
+      preferences = await notificationRepository.loadPreferences(
+        forceRefresh: true,
+      );
+    } catch (error) {
+      debugPrint('Unable to load notification preferences: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      if (preferences != null) {
+        _inAppEnabled = preferences.inAppEnabled;
+        _pushEnabled = preferences.pushEnabled;
+      }
+      _systemPermissionGranted =
+          pushNotificationService.isSystemPermissionGranted;
+      _loadingPreferences = false;
+    });
+  }
+
+  Future<void> _setInAppEnabled(bool enabled) async {
+    setState(() {
+      _inAppEnabled = enabled;
+      _savingInApp = true;
+    });
+    try {
+      await notificationRepository.setInAppNotificationsEnabled(enabled);
+    } finally {
+      if (mounted) setState(() => _savingInApp = false);
+    }
+  }
+
+  Future<void> _setPushEnabled(bool enabled) async {
+    if (enabled && !_systemPermissionGranted) {
+      final granted = await pushNotificationService.requestSystemPermission();
+      if (!mounted) return;
+      setState(() => _systemPermissionGranted = granted);
+      if (!granted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Enable notifications in Android system settings to receive '
+              'push alerts.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
+    setState(() {
+      _pushEnabled = enabled;
+      _savingPush = true;
+    });
+    try {
+      await notificationRepository.setPushNotificationsEnabled(enabled);
+      if (enabled) {
+        unawaited(pushNotificationService.registerTokenForCurrentUser());
+      }
+    } finally {
+      if (mounted) setState(() => _savingPush = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -204,25 +299,33 @@ class _ProfileSettingsCardState extends State<_ProfileSettingsCard> {
         children: [
           _SettingsRow(
             icon: Icons.notifications_active_outlined,
-            title: 'Notifications',
-            subtitle: 'Heat & model alerts',
-            trailing: Transform.scale(
-              scale: 0.85,
-              child: Switch(
-                value: _notificationsEnabled,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                activeTrackColor: AppColors.accent,
-                activeThumbColor: AppColors.surface,
-                inactiveTrackColor: AppColors.border,
-                trackOutlineColor: const WidgetStatePropertyAll(
-                  Colors.transparent,
-                ),
-                trackOutlineWidth: const WidgetStatePropertyAll(0),
-                onChanged: (enabled) {
-                  setState(() => _notificationsEnabled = enabled);
-                  // TODO: Persist the notification preference with the backend.
-                },
-              ),
+            title: 'In-App Notifications',
+            subtitle: _loadingPreferences
+                ? 'Loading preferences...'
+                : 'Alerts shown inside the application',
+            trailing: _PreferenceSwitch(
+              value: _inAppEnabled,
+              isBusy: _loadingPreferences || _savingInApp,
+              onChanged: _loadingPreferences || _savingInApp
+                  ? null
+                  : (enabled) => unawaited(_setInAppEnabled(enabled)),
+            ),
+          ),
+          const _SettingsDivider(),
+          _SettingsRow(
+            icon: Icons.campaign_outlined,
+            title: 'Push Notifications',
+            subtitle: _loadingPreferences
+                ? 'Loading preferences...'
+                : _systemPermissionGranted
+                ? 'FCM alerts delivered to this device'
+                : 'Disabled in Android system settings',
+            trailing: _PreferenceSwitch(
+              value: _pushEnabled && _systemPermissionGranted,
+              isBusy: _loadingPreferences || _savingPush,
+              onChanged: _loadingPreferences || _savingPush
+                  ? null
+                  : (enabled) => unawaited(_setPushEnabled(enabled)),
             ),
           ),
           const _SettingsDivider(),
@@ -234,11 +337,12 @@ class _ProfileSettingsCardState extends State<_ProfileSettingsCard> {
             onTap: () => context.push('/change-password'),
           ),
           const _SettingsDivider(),
-          const _SettingsRow(
+          _SettingsRow(
             icon: Icons.description_outlined,
             title: 'Project Information',
-            subtitle: 'Detail information about UrbanHeat AI',
-            trailing: _SettingsChevron(),
+            subtitle: 'Detail information & FAQ about UrbanHeat AI',
+            trailing: const _SettingsChevron(),
+            onTap: () => context.push('/project-info'),
           ),
           const _SettingsDivider(),
           _SettingsRow(
@@ -246,9 +350,7 @@ class _ProfileSettingsCardState extends State<_ProfileSettingsCard> {
             title: 'Privacy Policy',
             subtitle: 'How your data is handled',
             trailing: const _SettingsChevron(),
-            onTap: () {
-              // TODO: Connect this row to the privacy policy destination.
-            },
+            onTap: () => context.push('/privacy-policy'),
           ),
           const _SettingsDivider(),
           const _SettingsRow(
@@ -258,6 +360,42 @@ class _ProfileSettingsCardState extends State<_ProfileSettingsCard> {
             trailing: _AppVersionLabel(),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PreferenceSwitch extends StatelessWidget {
+  const _PreferenceSwitch({
+    required this.value,
+    required this.isBusy,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final bool isBusy;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isBusy) {
+      return const SizedBox(
+        width: AppSpacing.md,
+        height: AppSpacing.md,
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    }
+    return Transform.scale(
+      scale: 0.85,
+      child: Switch(
+        value: value,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        activeTrackColor: AppColors.accent,
+        activeThumbColor: AppColors.surface,
+        inactiveTrackColor: AppColors.border,
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackOutlineWidth: const WidgetStatePropertyAll(0),
+        onChanged: onChanged,
       ),
     );
   }

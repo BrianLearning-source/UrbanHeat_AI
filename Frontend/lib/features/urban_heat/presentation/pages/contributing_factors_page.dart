@@ -254,13 +254,13 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
                             ),
                             const SizedBox(height: AppSpacing.lg),
                             Text(
-                              'Model Input Feature Values (not importance)',
+                              'Model Input Values',
                               style: AppTextStyles.sectionTitle,
                             ),
                             const SizedBox(height: AppSpacing.xs),
                             InfoCard(
                               padding: AppSpacing.cardPaddingAll,
-                              child: features.isEmpty
+                              child: _visibleModelInputs(features).isEmpty
                                   ? Text(
                                       prediction.model1.isAvailable
                                           ? 'No model input features were returned for this prediction.'
@@ -269,7 +269,8 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
                                     )
                                   : Column(
                                       children: [
-                                        for (final feature in features) ...[
+                                        for (final feature
+                                            in _visibleModelInputs(features)) ...[
                                           _liveFeatureRow(
                                             feature,
                                             prediction.model1.featureValues[feature],
@@ -308,6 +309,18 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
       ),
     );
   }
+
+  static const List<String> _displayedInputKeys = [
+    'latitude',
+    'longitude',
+    'ndvi',
+    'ndbi',
+  ];
+
+  List<String> _visibleModelInputs(List<String> features) => [
+    for (final key in _displayedInputKeys)
+      if (features.contains(key)) key,
+  ];
 
   Widget _liveFeatureRow(String feature, double? value) => Row(
         children: [

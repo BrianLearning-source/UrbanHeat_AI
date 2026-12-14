@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../core/navigation/internal_route.dart';
 import '../../../../data/models/notification_model.dart';
 import '../../../../data/repositories/notification_repository.dart';
 import '../../../../shared/widgets/animated_interaction.dart';
@@ -63,9 +64,9 @@ class _NotificationCenterPageState extends State<NotificationCenterPage> {
 
     if (!mounted) return;
 
-    if (notification.targetRoute != null &&
-        notification.targetRoute!.startsWith('/')) {
-      context.go(notification.targetRoute!);
+    final route = sanitizeInternalRoute(notification.targetRoute);
+    if (route != null) {
+      context.go(route);
       return;
     }
 

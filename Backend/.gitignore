@@ -4,3 +4,5 @@
 # Virtual Environments
 .venv/
 venv/
+Backend/secrets/
+Backend/.env

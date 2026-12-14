@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:urbanheat_ai/core/notifications/push_notification_service.dart';
 import 'package:urbanheat_ai/data/models/planning_model.dart';
 import 'package:urbanheat_ai/data/repositories/notification_repository.dart';
 import 'package:urbanheat_ai/data/repositories/planning_repository.dart';
@@ -145,6 +146,265 @@ void main() {
         expect((await repository.loadNotifications()).single.isRead, isTrue);
       },
     );
+
+    test('empty list produces zero unread count on notifier', () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final repository = NotificationRepository(
+        preferences: preferences,
+        remoteStore: FakeNotificationRemoteStore(userId: 'account-a'),
+      );
+
+      expect(await repository.getUnreadCount(), 0);
+      expect(repository.unreadCountNotifier.value, 0);
+    });
+
+    test(
+      'one unread notification produces unread count 1 and reading clears it',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        final remote = FakeNotificationRemoteStore(userId: 'account-a')
+          ..notifications.add(
+            jsonDecode(_notificationJson('n-unread')) as Map<String, dynamic>,
+          );
+        final repository = NotificationRepository(
+          preferences: preferences,
+          remoteStore: remote,
+        );
+
+        await repository.loadNotifications();
+        expect(repository.unreadCountNotifier.value, 1);
+
+        await repository.markAsRead('n-unread');
+        expect(repository.unreadCountNotifier.value, 0);
+      },
+    );
+
+    test('markAllAsRead clears unread count notifier', () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final remote = FakeNotificationRemoteStore(userId: 'account-a')
+        ..notifications.addAll([
+          jsonDecode(_notificationJson('n-1')) as Map<String, dynamic>,
+          jsonDecode(_notificationJson('n-2')) as Map<String, dynamic>,
+        ]);
+      final repository = NotificationRepository(
+        preferences: preferences,
+        remoteStore: remote,
+      );
+
+      await repository.loadNotifications();
+      expect(repository.unreadCountNotifier.value, 2);
+
+      await repository.markAllAsRead();
+      expect(repository.unreadCountNotifier.value, 0);
+    });
+
+    test(
+      'remote errors fall back safely without showing stale unread counts',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        final repository = NotificationRepository(
+          preferences: preferences,
+          remoteStore: FakeNotificationRemoteStore(
+            userId: 'account-a',
+            failFetch: true,
+          ),
+        );
+        repository.unreadCountNotifier.value = 5;
+
+        final loaded = await repository.loadNotifications();
+        expect(loaded, isEmpty);
+        expect(repository.unreadCountNotifier.value, 0);
+      },
+    );
+
+    test('persists notification preference and deduplicates real event notifications', () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final repository = NotificationRepository(
+        preferences: preferences,
+        remoteStore: FakeNotificationRemoteStore(
+          userId: 'account-a',
+          failFetch: true,
+        ),
+      );
+
+      expect(await repository.getInAppNotificationsEnabled(), isTrue);
+      expect(
+        await repository.recordEventNotificationIfNew(
+          type: 'prediction_update',
+          title: 'Weekly prediction available',
+          message: 'New Model 1 & Model 2 output for 2026-09-28.',
+          targetWeek: '2026-09-28',
+          gridId: 1,
+        ),
+        isTrue,
+      );
+      expect(
+        await repository.recordEventNotificationIfNew(
+          type: 'prediction_update',
+          title: 'Weekly prediction available',
+          message: 'Duplicate rebuild event.',
+          targetWeek: '2026-09-28',
+          gridId: 1,
+        ),
+        isFalse,
+      );
+      expect(
+        await repository.recordEventNotificationIfNew(
+          type: 'calibration',
+          title: 'Calibration',
+          message: 'Should never be fabricated.',
+          targetWeek: '2026-09-28',
+        ),
+        isFalse,
+      );
+      expect(repository.unreadCountNotifier.value, 1);
+
+      await repository.setInAppNotificationsEnabled(false);
+      expect(await repository.getInAppNotificationsEnabled(), isFalse);
+      expect(
+        await repository.recordEventNotificationIfNew(
+          type: 'hotspot',
+          title: 'Hotspot alert',
+          message: 'Should not fire when disabled.',
+          targetWeek: '2026-10-05',
+          gridId: 2,
+        ),
+        isFalse,
+      );
+
+      await repository.clearUserSessionCache('account-a');
+      expect(repository.unreadCountNotifier.value, 0);
+      expect(
+        preferences.getString('urbanheat_notifications_account-a'),
+        isNull,
+      );
+    });
+
+    test('stores in-app and push preferences independently', () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final remote = FakeNotificationRemoteStore(userId: 'account-a');
+      final repository = NotificationRepository(
+        preferences: preferences,
+        remoteStore: remote,
+      );
+
+      expect(await repository.getInAppNotificationsEnabled(), isTrue);
+      expect(await repository.getPushNotificationsEnabled(), isTrue);
+
+      await repository.setPushNotificationsEnabled(false);
+      expect(await repository.getInAppNotificationsEnabled(), isTrue);
+      expect(await repository.getPushNotificationsEnabled(), isFalse);
+      expect(remote.preferences['account-a'], {
+        'in_app_enabled': true,
+        'push_enabled': false,
+      });
+
+      await repository.setInAppNotificationsEnabled(false);
+      expect(await repository.getInAppNotificationsEnabled(), isFalse);
+      expect(await repository.getPushNotificationsEnabled(), isFalse);
+      expect(remote.preferenceWrites.last, {
+        'user_id': 'account-a',
+        'in_app_enabled': false,
+        'push_enabled': false,
+      });
+    });
+
+    test('restores remote preferences into the local account cache', () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final remote = FakeNotificationRemoteStore(userId: 'account-a')
+        ..preferences['account-a'] = {
+          'in_app_enabled': false,
+          'push_enabled': true,
+        };
+      final repository = NotificationRepository(
+        preferences: preferences,
+        remoteStore: remote,
+      );
+
+      final loaded = await repository.loadPreferences(forceRefresh: true);
+
+      expect(loaded.inAppEnabled, isFalse);
+      expect(loaded.pushEnabled, isTrue);
+      expect(
+        preferences.getBool('urbanheat_notifications_in_app_account-a'),
+        isFalse,
+      );
+      expect(
+        preferences.getBool('urbanheat_notifications_push_account-a'),
+        isTrue,
+      );
+    });
+
+    test(
+      'falls back to persisted preferences when remote is unavailable',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'urbanheat_notifications_in_app_account-a': false,
+          'urbanheat_notifications_push_account-a': true,
+        });
+        final preferences = await SharedPreferences.getInstance();
+        final repository = NotificationRepository(
+          preferences: preferences,
+          remoteStore: FakeNotificationRemoteStore(
+            userId: 'account-a',
+            failFetch: true,
+          ),
+        );
+
+        final loaded = await repository.loadPreferences(forceRefresh: true);
+
+        expect(loaded.inAppEnabled, isFalse);
+        expect(loaded.pushEnabled, isTrue);
+      },
+    );
+
+    test('keeps preferences isolated between accounts', () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final remoteA = FakeNotificationRemoteStore(userId: 'account-a')
+        ..preferences['account-a'] = {
+          'in_app_enabled': false,
+          'push_enabled': true,
+        };
+      final remoteB = FakeNotificationRemoteStore(userId: 'account-b')
+        ..preferences['account-b'] = {
+          'in_app_enabled': true,
+          'push_enabled': false,
+        };
+
+      final accountA = NotificationRepository(
+        preferences: preferences,
+        remoteStore: remoteA,
+      );
+      final accountB = NotificationRepository(
+        preferences: preferences,
+        remoteStore: remoteB,
+      );
+
+      expect(
+        (await accountA.loadPreferences(forceRefresh: true)).inAppEnabled,
+        isFalse,
+      );
+      expect(
+        (await accountB.loadPreferences(forceRefresh: true)).pushEnabled,
+        isFalse,
+      );
+      expect(
+        preferences.getBool('urbanheat_notifications_in_app_account-a'),
+        isFalse,
+      );
+      expect(
+        preferences.getBool('urbanheat_notifications_in_app_account-b'),
+        isTrue,
+      );
+    });
   });
 
   group('PlanningRepository', () {
@@ -240,6 +500,54 @@ void main() {
         );
         expect(remote.deletedIds, ['remote-1']);
         expect(remote.deletedUsers, ['account-a']);
+      },
+    );
+
+    test(
+      'reminder creation, edit, completion, and deletion sync local scheduler',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        final scheduler = _FakeReminderScheduler();
+        final notifications = NotificationRepository(
+          preferences: preferences,
+          remoteStore: FakeNotificationRemoteStore(
+            userId: 'account-a',
+            failFetch: true,
+          ),
+        );
+        final repository = PlanningRepository(
+          preferences: preferences,
+          remoteStore: FakePlanningRemoteStore(userId: 'account-a'),
+          reminderScheduler: scheduler,
+          notifications: notifications,
+        );
+        final now = DateTime.now();
+        final item = PlanningItem(
+          id: 'tmp-1',
+          userId: 'account-a',
+          title: 'Canopy Audit',
+          description: 'Inspect corridor',
+          scheduledAt: now.add(const Duration(days: 2)),
+          status: PlanningStatus.upcoming,
+          createdAt: now,
+          updatedAt: now,
+        );
+
+        await repository.savePlanning(item);
+        expect(scheduler.scheduledIds, ['remote-1']);
+        expect(notifications.unreadCountNotifier.value, 1);
+
+        final saved = (await repository.loadPlannings()).single;
+        await repository.savePlanning(saved.copyWith(title: 'Updated Audit'));
+        expect(scheduler.scheduledIds, ['remote-1', 'remote-1']);
+        expect(notifications.unreadCountNotifier.value, 1);
+
+        await repository.markCompleted('remote-1');
+        expect(scheduler.cancelledIds, ['remote-1']);
+
+        await repository.deletePlanning('remote-1');
+        expect(scheduler.cancelledIds, ['remote-1', 'remote-1']);
       },
     );
 
@@ -393,6 +701,8 @@ class FakeNotificationRemoteStore implements NotificationRemoteStore {
   final List<String> readUsers = [];
   final List<String> markAllUsers = [];
   final List<Map<String, dynamic>> notifications = [];
+  final Map<String, Map<String, dynamic>> preferences = {};
+  final List<Map<String, dynamic>> preferenceWrites = [];
 
   @override
   String? get authenticatedUserId => userId;
@@ -414,6 +724,42 @@ class FakeNotificationRemoteStore implements NotificationRemoteStore {
   Future<void> markAllNotificationsRead(String userId) async {
     if (failWrites) throw Exception('permission denied');
     markAllUsers.add(userId);
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchPreferences(String userId) async {
+    if (failFetch) throw Exception('network unavailable');
+    return preferences[userId];
+  }
+
+  @override
+  Future<void> upsertPreferences(
+    String userId, {
+    required bool inAppEnabled,
+    required bool pushEnabled,
+  }) async {
+    if (failWrites) throw Exception('permission denied');
+    final payload = {
+      'in_app_enabled': inAppEnabled,
+      'push_enabled': pushEnabled,
+    };
+    preferences[userId] = payload;
+    preferenceWrites.add({'user_id': userId, ...payload});
+  }
+}
+
+class _FakeReminderScheduler implements ReminderScheduler {
+  final List<String> scheduledIds = [];
+  final List<String> cancelledIds = [];
+
+  @override
+  Future<void> scheduleReminder(PlanningItem item) async {
+    scheduledIds.add(item.id);
+  }
+
+  @override
+  Future<void> cancelReminder(String planningId) async {
+    cancelledIds.add(planningId);
   }
 }
 

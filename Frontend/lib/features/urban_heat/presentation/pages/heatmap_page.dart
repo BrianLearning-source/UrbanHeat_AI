@@ -188,7 +188,7 @@ class _HeatmapPageState extends State<HeatmapPage> {
                       ),
                     const SizedBox(height: AppSpacing.lg),
                     SoftButton(
-                      label: 'Simulasi Prediksi Mikro-klimat',
+                      label: 'Run Grid Prediction →',
                       icon: Icons.analytics_outlined,
                       onPressed: () => context.go(
                         '/heatmap/prediction',
@@ -325,7 +325,37 @@ class _HeatmapPageState extends State<HeatmapPage> {
             observations: observations,
             heatSurfaceSamples: heatSurfaceSamples,
             height: mapHeight,
+            minZoom: 11.0,
+            maxFitZoom: 14.0,
+            compactGridDots: true,
+            divergingZeroCentered: isAnomaly,
+            gradientColors: isAnomaly
+                ? const [
+                    Color(0xFF1E88E5),
+                    Color(0xFF90CAF9),
+                    Color(0xFFF5F5F5),
+                    Color(0xFFFFB74D),
+                    Color(0xFFE53935),
+                  ]
+                : const [
+                    Color(0xFF2563EB),
+                    Color(0xFF06B6D4),
+                    Color(0xFF22C55E),
+                    Color(0xFFFACC15),
+                    Color(0xFFF97316),
+                    Color(0xFFEF4444),
+                  ],
             selectedObservationId: selected.id,
+            pointDetailsById: {
+              for (final pt in data.points)
+                pt.pointId: UrbanHeatMapPointDetail(
+                  pointId: pt.pointId,
+                  latitude: pt.latitude,
+                  longitude: pt.longitude,
+                  model1LstC: pt.predictedLstC,
+                  model2AnomalyC: pt.predictedAnomalyC,
+                ),
+            },
             onObservationSelected: (observation) {
               setState(() => _selectedApiPointId = observation.id);
             },
@@ -335,52 +365,61 @@ class _HeatmapPageState extends State<HeatmapPage> {
             surfaceDescription: isAnomaly
                 ? 'Estimated anomaly surface from Model 2 grid outputs; values are relative to the city weekly mean, not absolute temperature.'
                 : 'Estimated LST surface from Model 1 grid outputs; values are model predictions, not observations.',
-            selectedLocationInfo: Container(
-              padding: AppSpacing.cardPaddingAll,
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: AppSpacing.roundedSm,
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Grid point #${apiPoint.pointId}',
-                    style: AppTextStyles.body.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  _observationDetail(
-                    'Target week',
-                    _formatApiDate(week),
-                  ),
-                  _observationDetail(
-                    'Model 1 LST',
-                    apiPoint.predictedLstC?.toStringAsFixed(2) ??
-                        'Not available (${apiPoint.lstStatus})',
-                  ),
-                  _observationDetail(
-                    'Model 2 anomaly',
-                    apiPoint.predictedAnomalyC?.toStringAsFixed(2) ??
-                        'Not available (${apiPoint.anomalyStatus})',
-                  ),
-                  _observationDetail(
-                    'Historical observed LST',
-                    apiPoint.observedLstC?.toStringAsFixed(2) ?? 'Not available',
-                  ),
-                  _observationDetail(
-                    'Coordinates',
-                    '${apiPoint.latitude.toStringAsFixed(5)}, '
-                        '${apiPoint.longitude.toStringAsFixed(5)}',
-                  ),
-                  _observationDetail(
-                    'Record type',
-                    'Model prediction; observed LST shown separately when available',
-                  ),
+            selectedLocationInfo: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isAnomaly) ...[
+                  const _SpatialAnomalyExplainerCard(),
+                  const SizedBox(height: AppSpacing.sm),
                 ],
-              ),
+                Container(
+                  padding: AppSpacing.cardPaddingAll,
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: AppSpacing.roundedSm,
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Grid point #${apiPoint.pointId}',
+                        style: AppTextStyles.body.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      _observationDetail(
+                        'Target week',
+                        _formatApiDate(week),
+                      ),
+                      _observationDetail(
+                        'Model 1 LST',
+                        apiPoint.predictedLstC?.toStringAsFixed(2) ??
+                            'Not available (${apiPoint.lstStatus})',
+                      ),
+                      _observationDetail(
+                        'Model 2 anomaly',
+                        apiPoint.predictedAnomalyC?.toStringAsFixed(2) ??
+                            'Not available (${apiPoint.anomalyStatus})',
+                      ),
+                      _observationDetail(
+                        'Historical observed LST',
+                        apiPoint.observedLstC?.toStringAsFixed(2) ?? 'Not available',
+                      ),
+                      _observationDetail(
+                        'Coordinates',
+                        '${apiPoint.latitude.toStringAsFixed(5)}, '
+                            '${apiPoint.longitude.toStringAsFixed(5)}',
+                      ),
+                      _observationDetail(
+                        'Record type',
+                        'Model prediction; observed LST shown separately when available',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -642,5 +681,113 @@ class _HeatmapPageState extends State<HeatmapPage> {
     ];
     return '${value.day.toString().padLeft(2, '0')} '
         '${months[value.month - 1]} ${value.year}';
+  }
+}
+
+
+class _SpatialAnomalyExplainerCard extends StatelessWidget {
+  const _SpatialAnomalyExplainerCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: AppSpacing.roundedSm,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs,
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          leading: const Icon(
+            Icons.info_outline_rounded,
+            color: Color(0xFF00004D),
+            size: 20,
+          ),
+          title: Text(
+            'Understanding Spatial Anomaly',
+            style: AppTextStyles.body.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
+            ),
+          ),
+          subtitle: Text(
+            'Relative difference from the Kota Malang weekly average (°C)',
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          children: [
+            Text(
+              'Spatial anomaly shows how much the predicted surface temperature '
+              'at a grid point differs from the city\'s weekly average.',
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            _anomalyBullet(
+              const Color(0xFF1E88E5),
+              'Negative anomaly (< 0 °C): cooler than the city weekly average.',
+            ),
+            _anomalyBullet(
+              const Color(0xFF9CA3AF),
+              'Zero anomaly (~ 0 °C): approximately equal to the city weekly average.',
+            ),
+            _anomalyBullet(
+              const Color(0xFFE53935),
+              'Positive anomaly (> 0 °C): warmer than the city weekly average.',
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'It helps identify locations that are relatively warmer or cooler '
+              'than other areas in Kota Malang, even when their absolute '
+              'temperatures are similar.',
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _anomalyBullet(Color color, String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

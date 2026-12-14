@@ -1,0 +1,930 @@
+[
+  {
+    "point_id": "1",
+    "longitude": 112.573482,
+    "latitude": -7.93883,
+    "ndvi_mean": 0.4659,
+    "pred_anom": -0.8728,
+    "category": "Low"
+  },
+  {
+    "point_id": "2",
+    "longitude": 112.582725,
+    "latitude": -7.984006,
+    "ndvi_mean": 0.5808,
+    "pred_anom": -1.6401,
+    "category": "Low"
+  },
+  {
+    "point_id": "3",
+    "longitude": 112.582586,
+    "latitude": -7.947838,
+    "ndvi_mean": 0.5134,
+    "pred_anom": -1.19,
+    "category": "Low"
+  },
+  {
+    "point_id": "4",
+    "longitude": 112.582551,
+    "latitude": -7.938796,
+    "ndvi_mean": 0.3711,
+    "pred_anom": -0.2406,
+    "category": "Medium"
+  },
+  {
+    "point_id": "5",
+    "longitude": 112.591831,
+    "latitude": -7.993014,
+    "ndvi_mean": 0.5717,
+    "pred_anom": -1.5792,
+    "category": "Low"
+  },
+  {
+    "point_id": "6",
+    "longitude": 112.591761,
+    "latitude": -7.97493,
+    "ndvi_mean": 0.3833,
+    "pred_anom": -0.3217,
+    "category": "Medium"
+  },
+  {
+    "point_id": "7",
+    "longitude": 112.591656,
+    "latitude": -7.947803,
+    "ndvi_mean": 0.4638,
+    "pred_anom": -0.8589,
+    "category": "Low"
+  },
+  {
+    "point_id": "8",
+    "longitude": 112.591621,
+    "latitude": -7.938761,
+    "ndvi_mean": 0.367,
+    "pred_anom": -0.213,
+    "category": "Medium"
+  },
+  {
+    "point_id": "9",
+    "longitude": 112.600937,
+    "latitude": -8.002021,
+    "ndvi_mean": 0.3695,
+    "pred_anom": -0.2294,
+    "category": "Medium"
+  },
+  {
+    "point_id": "10",
+    "longitude": 112.600901,
+    "latitude": -7.992979,
+    "ndvi_mean": 0.4219,
+    "pred_anom": -0.5792,
+    "category": "Medium"
+  },
+  {
+    "point_id": "11",
+    "longitude": 112.600866,
+    "latitude": -7.983937,
+    "ndvi_mean": 0.261,
+    "pred_anom": 0.4945,
+    "category": "High"
+  },
+  {
+    "point_id": "12",
+    "longitude": 112.600831,
+    "latitude": -7.974895,
+    "ndvi_mean": 0.3186,
+    "pred_anom": 0.1099,
+    "category": "Medium"
+  },
+  {
+    "point_id": "13",
+    "longitude": 112.600796,
+    "latitude": -7.965853,
+    "ndvi_mean": 0.3539,
+    "pred_anom": -0.1258,
+    "category": "Medium"
+  },
+  {
+    "point_id": "14",
+    "longitude": 112.600761,
+    "latitude": -7.956811,
+    "ndvi_mean": 0.3102,
+    "pred_anom": 0.166,
+    "category": "Medium"
+  },
+  {
+    "point_id": "15",
+    "longitude": 112.600726,
+    "latitude": -7.947769,
+    "ndvi_mean": 0.4687,
+    "pred_anom": -0.8919,
+    "category": "Low"
+  },
+  {
+    "point_id": "16",
+    "longitude": 112.600691,
+    "latitude": -7.938727,
+    "ndvi_mean": 0.2523,
+    "pred_anom": 0.5527,
+    "category": "High"
+  },
+  {
+    "point_id": "17",
+    "longitude": 112.600656,
+    "latitude": -7.929685,
+    "ndvi_mean": 0.2932,
+    "pred_anom": 0.2798,
+    "category": "Medium"
+  },
+  {
+    "point_id": "18",
+    "longitude": 112.610043,
+    "latitude": -8.011027,
+    "ndvi_mean": 0.4556,
+    "pred_anom": -0.804,
+    "category": "Low"
+  },
+  {
+    "point_id": "19",
+    "longitude": 112.610008,
+    "latitude": -8.001985,
+    "ndvi_mean": 0.3328,
+    "pred_anom": 0.0152,
+    "category": "Medium"
+  },
+  {
+    "point_id": "20",
+    "longitude": 112.609972,
+    "latitude": -7.992943,
+    "ndvi_mean": 0.4477,
+    "pred_anom": -0.7513,
+    "category": "Low"
+  },
+  {
+    "point_id": "21",
+    "longitude": 112.609937,
+    "latitude": -7.983901,
+    "ndvi_mean": 0.2686,
+    "pred_anom": 0.444,
+    "category": "High"
+  },
+  {
+    "point_id": "22",
+    "longitude": 112.609901,
+    "latitude": -7.974859,
+    "ndvi_mean": 0.2949,
+    "pred_anom": 0.2679,
+    "category": "Medium"
+  },
+  {
+    "point_id": "23",
+    "longitude": 112.609866,
+    "latitude": -7.965817,
+    "ndvi_mean": 0.2314,
+    "pred_anom": 0.6923,
+    "category": "High"
+  },
+  {
+    "point_id": "24",
+    "longitude": 112.609831,
+    "latitude": -7.956776,
+    "ndvi_mean": 0.2258,
+    "pred_anom": 0.7295,
+    "category": "High"
+  },
+  {
+    "point_id": "25",
+    "longitude": 112.609795,
+    "latitude": -7.947734,
+    "ndvi_mean": 0.2164,
+    "pred_anom": 0.7919,
+    "category": "High"
+  },
+  {
+    "point_id": "26",
+    "longitude": 112.60976,
+    "latitude": -7.938692,
+    "ndvi_mean": 0.2714,
+    "pred_anom": 0.4252,
+    "category": "High"
+  },
+  {
+    "point_id": "27",
+    "longitude": 112.609725,
+    "latitude": -7.92965,
+    "ndvi_mean": 0.3047,
+    "pred_anom": 0.2028,
+    "category": "Medium"
+  },
+  {
+    "point_id": "28",
+    "longitude": 112.61915,
+    "latitude": -8.020034,
+    "ndvi_mean": 0.3489,
+    "pred_anom": -0.0921,
+    "category": "Medium"
+  },
+  {
+    "point_id": "29",
+    "longitude": 112.619114,
+    "latitude": -8.010992,
+    "ndvi_mean": 0.3745,
+    "pred_anom": -0.263,
+    "category": "Medium"
+  },
+  {
+    "point_id": "30",
+    "longitude": 112.619078,
+    "latitude": -8.00195,
+    "ndvi_mean": 0.2511,
+    "pred_anom": 0.5605,
+    "category": "High"
+  },
+  {
+    "point_id": "31",
+    "longitude": 112.619043,
+    "latitude": -7.992908,
+    "ndvi_mean": 0.2683,
+    "pred_anom": 0.4456,
+    "category": "High"
+  },
+  {
+    "point_id": "32",
+    "longitude": 112.619007,
+    "latitude": -7.983866,
+    "ndvi_mean": 0.2185,
+    "pred_anom": 0.7784,
+    "category": "High"
+  },
+  {
+    "point_id": "33",
+    "longitude": 112.618972,
+    "latitude": -7.974824,
+    "ndvi_mean": 0.2931,
+    "pred_anom": 0.2805,
+    "category": "Medium"
+  },
+  {
+    "point_id": "34",
+    "longitude": 112.618936,
+    "latitude": -7.965782,
+    "ndvi_mean": 0.3258,
+    "pred_anom": 0.0621,
+    "category": "Medium"
+  },
+  {
+    "point_id": "35",
+    "longitude": 112.618901,
+    "latitude": -7.95674,
+    "ndvi_mean": 0.2782,
+    "pred_anom": 0.38,
+    "category": "High"
+  },
+  {
+    "point_id": "36",
+    "longitude": 112.618865,
+    "latitude": -7.947698,
+    "ndvi_mean": 0.252,
+    "pred_anom": 0.5545,
+    "category": "High"
+  },
+  {
+    "point_id": "37",
+    "longitude": 112.61883,
+    "latitude": -7.938656,
+    "ndvi_mean": 0.2987,
+    "pred_anom": 0.2431,
+    "category": "Medium"
+  },
+  {
+    "point_id": "38",
+    "longitude": 112.618794,
+    "latitude": -7.929614,
+    "ndvi_mean": 0.3222,
+    "pred_anom": 0.0862,
+    "category": "Medium"
+  },
+  {
+    "point_id": "39",
+    "longitude": 112.618759,
+    "latitude": -7.920572,
+    "ndvi_mean": 0.3988,
+    "pred_anom": -0.4252,
+    "category": "Medium"
+  },
+  {
+    "point_id": "40",
+    "longitude": 112.628257,
+    "latitude": -8.02904,
+    "ndvi_mean": 0.4481,
+    "pred_anom": -0.7539,
+    "category": "Low"
+  },
+  {
+    "point_id": "41",
+    "longitude": 112.628221,
+    "latitude": -8.019998,
+    "ndvi_mean": 0.3191,
+    "pred_anom": 0.1066,
+    "category": "Medium"
+  },
+  {
+    "point_id": "42",
+    "longitude": 112.628185,
+    "latitude": -8.010956,
+    "ndvi_mean": 0.3261,
+    "pred_anom": 0.0597,
+    "category": "Medium"
+  },
+  {
+    "point_id": "43",
+    "longitude": 112.628149,
+    "latitude": -8.001914,
+    "ndvi_mean": 0.2155,
+    "pred_anom": 0.798,
+    "category": "High"
+  },
+  {
+    "point_id": "44",
+    "longitude": 112.628113,
+    "latitude": -7.992872,
+    "ndvi_mean": 0.2324,
+    "pred_anom": 0.6854,
+    "category": "High"
+  },
+  {
+    "point_id": "45",
+    "longitude": 112.628078,
+    "latitude": -7.98383,
+    "ndvi_mean": 0.1823,
+    "pred_anom": 1.0196,
+    "category": "High"
+  },
+  {
+    "point_id": "46",
+    "longitude": 112.628042,
+    "latitude": -7.974789,
+    "ndvi_mean": 0.2422,
+    "pred_anom": 0.6201,
+    "category": "High"
+  },
+  {
+    "point_id": "47",
+    "longitude": 112.628006,
+    "latitude": -7.965747,
+    "ndvi_mean": 0.2638,
+    "pred_anom": 0.4756,
+    "category": "High"
+  },
+  {
+    "point_id": "48",
+    "longitude": 112.62797,
+    "latitude": -7.956705,
+    "ndvi_mean": 0.2403,
+    "pred_anom": 0.6323,
+    "category": "High"
+  },
+  {
+    "point_id": "49",
+    "longitude": 112.627935,
+    "latitude": -7.947663,
+    "ndvi_mean": 0.2092,
+    "pred_anom": 0.8405,
+    "category": "High"
+  },
+  {
+    "point_id": "50",
+    "longitude": 112.627899,
+    "latitude": -7.938621,
+    "ndvi_mean": 0.2141,
+    "pred_anom": 0.8078,
+    "category": "High"
+  },
+  {
+    "point_id": "51",
+    "longitude": 112.627864,
+    "latitude": -7.929579,
+    "ndvi_mean": 0.3376,
+    "pred_anom": -0.0165,
+    "category": "Medium"
+  },
+  {
+    "point_id": "52",
+    "longitude": 112.627828,
+    "latitude": -7.920537,
+    "ndvi_mean": 0.4906,
+    "pred_anom": -1.0381,
+    "category": "Low"
+  },
+  {
+    "point_id": "53",
+    "longitude": 112.627792,
+    "latitude": -7.911495,
+    "ndvi_mean": 0.3916,
+    "pred_anom": -0.3773,
+    "category": "Medium"
+  },
+  {
+    "point_id": "54",
+    "longitude": 112.637401,
+    "latitude": -8.047087,
+    "ndvi_mean": 0.6133,
+    "pred_anom": -1.8567,
+    "category": "Low"
+  },
+  {
+    "point_id": "55",
+    "longitude": 112.637365,
+    "latitude": -8.038046,
+    "ndvi_mean": 0.379,
+    "pred_anom": -0.293,
+    "category": "Medium"
+  },
+  {
+    "point_id": "56",
+    "longitude": 112.637329,
+    "latitude": -8.029004,
+    "ndvi_mean": 0.4988,
+    "pred_anom": -1.0924,
+    "category": "Low"
+  },
+  {
+    "point_id": "57",
+    "longitude": 112.637292,
+    "latitude": -8.019962,
+    "ndvi_mean": 0.5024,
+    "pred_anom": -1.1167,
+    "category": "Low"
+  },
+  {
+    "point_id": "58",
+    "longitude": 112.637256,
+    "latitude": -8.01092,
+    "ndvi_mean": 0.3554,
+    "pred_anom": -0.1354,
+    "category": "Medium"
+  },
+  {
+    "point_id": "59",
+    "longitude": 112.63722,
+    "latitude": -8.001878,
+    "ndvi_mean": 0.318,
+    "pred_anom": 0.1143,
+    "category": "Medium"
+  },
+  {
+    "point_id": "60",
+    "longitude": 112.637184,
+    "latitude": -7.992836,
+    "ndvi_mean": 0.1489,
+    "pred_anom": 1.2428,
+    "category": "High"
+  },
+  {
+    "point_id": "61",
+    "longitude": 112.637148,
+    "latitude": -7.983795,
+    "ndvi_mean": 0.2175,
+    "pred_anom": 0.7846,
+    "category": "High"
+  },
+  {
+    "point_id": "62",
+    "longitude": 112.637112,
+    "latitude": -7.974753,
+    "ndvi_mean": 0.3479,
+    "pred_anom": -0.0857,
+    "category": "Medium"
+  },
+  {
+    "point_id": "63",
+    "longitude": 112.637076,
+    "latitude": -7.965711,
+    "ndvi_mean": 0.2257,
+    "pred_anom": 0.7304,
+    "category": "High"
+  },
+  {
+    "point_id": "64",
+    "longitude": 112.63704,
+    "latitude": -7.956669,
+    "ndvi_mean": 0.1935,
+    "pred_anom": 0.9447,
+    "category": "High"
+  },
+  {
+    "point_id": "65",
+    "longitude": 112.637004,
+    "latitude": -7.947627,
+    "ndvi_mean": 0.1939,
+    "pred_anom": 0.9426,
+    "category": "High"
+  },
+  {
+    "point_id": "66",
+    "longitude": 112.636969,
+    "latitude": -7.938585,
+    "ndvi_mean": 0.1906,
+    "pred_anom": 0.9646,
+    "category": "High"
+  },
+  {
+    "point_id": "67",
+    "longitude": 112.636933,
+    "latitude": -7.929544,
+    "ndvi_mean": 0.2564,
+    "pred_anom": 0.5251,
+    "category": "High"
+  },
+  {
+    "point_id": "68",
+    "longitude": 112.636897,
+    "latitude": -7.920502,
+    "ndvi_mean": 0.5477,
+    "pred_anom": -1.4189,
+    "category": "Low"
+  },
+  {
+    "point_id": "69",
+    "longitude": 112.646473,
+    "latitude": -8.047051,
+    "ndvi_mean": 0.5995,
+    "pred_anom": -1.7649,
+    "category": "Low"
+  },
+  {
+    "point_id": "70",
+    "longitude": 112.646436,
+    "latitude": -8.038009,
+    "ndvi_mean": 0.5407,
+    "pred_anom": -1.372,
+    "category": "Low"
+  },
+  {
+    "point_id": "71",
+    "longitude": 112.6464,
+    "latitude": -8.028968,
+    "ndvi_mean": 0.5365,
+    "pred_anom": -1.3443,
+    "category": "Low"
+  },
+  {
+    "point_id": "72",
+    "longitude": 112.646364,
+    "latitude": -8.019926,
+    "ndvi_mean": 0.4062,
+    "pred_anom": -0.4747,
+    "category": "Medium"
+  },
+  {
+    "point_id": "73",
+    "longitude": 112.646327,
+    "latitude": -8.010884,
+    "ndvi_mean": 0.4455,
+    "pred_anom": -0.7369,
+    "category": "Low"
+  },
+  {
+    "point_id": "74",
+    "longitude": 112.646291,
+    "latitude": -8.001842,
+    "ndvi_mean": 0.3014,
+    "pred_anom": 0.225,
+    "category": "Medium"
+  },
+  {
+    "point_id": "75",
+    "longitude": 112.646255,
+    "latitude": -7.9928,
+    "ndvi_mean": 0.3712,
+    "pred_anom": -0.2413,
+    "category": "Medium"
+  },
+  {
+    "point_id": "76",
+    "longitude": 112.646218,
+    "latitude": -7.983759,
+    "ndvi_mean": 0.3289,
+    "pred_anom": 0.0414,
+    "category": "Medium"
+  },
+  {
+    "point_id": "77",
+    "longitude": 112.646182,
+    "latitude": -7.974717,
+    "ndvi_mean": 0.3035,
+    "pred_anom": 0.2107,
+    "category": "Medium"
+  },
+  {
+    "point_id": "78",
+    "longitude": 112.646146,
+    "latitude": -7.965675,
+    "ndvi_mean": 0.2391,
+    "pred_anom": 0.6407,
+    "category": "High"
+  },
+  {
+    "point_id": "79",
+    "longitude": 112.64611,
+    "latitude": -7.956633,
+    "ndvi_mean": 0.2176,
+    "pred_anom": 0.7841,
+    "category": "High"
+  },
+  {
+    "point_id": "80",
+    "longitude": 112.646074,
+    "latitude": -7.947591,
+    "ndvi_mean": 0.2075,
+    "pred_anom": 0.8513,
+    "category": "High"
+  },
+  {
+    "point_id": "81",
+    "longitude": 112.646038,
+    "latitude": -7.93855,
+    "ndvi_mean": 0.2321,
+    "pred_anom": 0.6873,
+    "category": "High"
+  },
+  {
+    "point_id": "82",
+    "longitude": 112.646002,
+    "latitude": -7.929508,
+    "ndvi_mean": 0.2742,
+    "pred_anom": 0.4067,
+    "category": "High"
+  },
+  {
+    "point_id": "83",
+    "longitude": 112.645966,
+    "latitude": -7.920466,
+    "ndvi_mean": 0.377,
+    "pred_anom": -0.2796,
+    "category": "Medium"
+  },
+  {
+    "point_id": "84",
+    "longitude": 112.655545,
+    "latitude": -8.047015,
+    "ndvi_mean": 0.66,
+    "pred_anom": -2.1687,
+    "category": "Low"
+  },
+  {
+    "point_id": "85",
+    "longitude": 112.655508,
+    "latitude": -8.037973,
+    "ndvi_mean": 0.5194,
+    "pred_anom": -1.2299,
+    "category": "Low"
+  },
+  {
+    "point_id": "86",
+    "longitude": 112.655471,
+    "latitude": -8.028931,
+    "ndvi_mean": 0.651,
+    "pred_anom": -2.1086,
+    "category": "Low"
+  },
+  {
+    "point_id": "87",
+    "longitude": 112.655435,
+    "latitude": -8.019889,
+    "ndvi_mean": 0.6121,
+    "pred_anom": -1.8488,
+    "category": "Low"
+  },
+  {
+    "point_id": "88",
+    "longitude": 112.655398,
+    "latitude": -8.010848,
+    "ndvi_mean": 0.5467,
+    "pred_anom": -1.4123,
+    "category": "Low"
+  },
+  {
+    "point_id": "89",
+    "longitude": 112.655362,
+    "latitude": -8.001806,
+    "ndvi_mean": 0.5804,
+    "pred_anom": -1.6374,
+    "category": "Low"
+  },
+  {
+    "point_id": "90",
+    "longitude": 112.655325,
+    "latitude": -7.992764,
+    "ndvi_mean": 0.5666,
+    "pred_anom": -1.5449,
+    "category": "Low"
+  },
+  {
+    "point_id": "91",
+    "longitude": 112.655289,
+    "latitude": -7.983722,
+    "ndvi_mean": 0.2211,
+    "pred_anom": 0.7608,
+    "category": "High"
+  },
+  {
+    "point_id": "92",
+    "longitude": 112.655252,
+    "latitude": -7.974681,
+    "ndvi_mean": 0.2587,
+    "pred_anom": 0.5101,
+    "category": "High"
+  },
+  {
+    "point_id": "93",
+    "longitude": 112.655216,
+    "latitude": -7.965639,
+    "ndvi_mean": 0.3824,
+    "pred_anom": -0.3155,
+    "category": "Medium"
+  },
+  {
+    "point_id": "94",
+    "longitude": 112.65518,
+    "latitude": -7.956597,
+    "ndvi_mean": 0.281,
+    "pred_anom": 0.3611,
+    "category": "High"
+  },
+  {
+    "point_id": "95",
+    "longitude": 112.655143,
+    "latitude": -7.947555,
+    "ndvi_mean": 0.2213,
+    "pred_anom": 0.7594,
+    "category": "High"
+  },
+  {
+    "point_id": "96",
+    "longitude": 112.655107,
+    "latitude": -7.938514,
+    "ndvi_mean": 0.2526,
+    "pred_anom": 0.5505,
+    "category": "High"
+  },
+  {
+    "point_id": "97",
+    "longitude": 112.655071,
+    "latitude": -7.929472,
+    "ndvi_mean": 0.2827,
+    "pred_anom": 0.3495,
+    "category": "High"
+  },
+  {
+    "point_id": "98",
+    "longitude": 112.664579,
+    "latitude": -8.037936,
+    "ndvi_mean": 0.4679,
+    "pred_anom": -0.8862,
+    "category": "Low"
+  },
+  {
+    "point_id": "99",
+    "longitude": 112.664543,
+    "latitude": -8.028895,
+    "ndvi_mean": 0.7299,
+    "pred_anom": -2.6351,
+    "category": "Low"
+  },
+  {
+    "point_id": "100",
+    "longitude": 112.664506,
+    "latitude": -8.019853,
+    "ndvi_mean": 0.6489,
+    "pred_anom": -2.094,
+    "category": "Low"
+  },
+  {
+    "point_id": "101",
+    "longitude": 112.664469,
+    "latitude": -8.010811,
+    "ndvi_mean": 0.5979,
+    "pred_anom": -1.7539,
+    "category": "Low"
+  },
+  {
+    "point_id": "102",
+    "longitude": 112.664432,
+    "latitude": -8.00177,
+    "ndvi_mean": 0.6178,
+    "pred_anom": -1.8865,
+    "category": "Low"
+  },
+  {
+    "point_id": "103",
+    "longitude": 112.664396,
+    "latitude": -7.992728,
+    "ndvi_mean": 0.6622,
+    "pred_anom": -2.1834,
+    "category": "Low"
+  },
+  {
+    "point_id": "104",
+    "longitude": 112.664359,
+    "latitude": -7.983686,
+    "ndvi_mean": 0.4245,
+    "pred_anom": -0.5966,
+    "category": "Medium"
+  },
+  {
+    "point_id": "105",
+    "longitude": 112.664322,
+    "latitude": -7.974644,
+    "ndvi_mean": 0.194,
+    "pred_anom": 0.9418,
+    "category": "High"
+  },
+  {
+    "point_id": "106",
+    "longitude": 112.664213,
+    "latitude": -7.947519,
+    "ndvi_mean": 0.3926,
+    "pred_anom": -0.3837,
+    "category": "Medium"
+  },
+  {
+    "point_id": "107",
+    "longitude": 112.664177,
+    "latitude": -7.938477,
+    "ndvi_mean": 0.4637,
+    "pred_anom": -0.8581,
+    "category": "Low"
+  },
+  {
+    "point_id": "108",
+    "longitude": 112.673614,
+    "latitude": -8.028858,
+    "ndvi_mean": 0.6682,
+    "pred_anom": -2.2231,
+    "category": "Low"
+  },
+  {
+    "point_id": "109",
+    "longitude": 112.673503,
+    "latitude": -8.001733,
+    "ndvi_mean": 0.6964,
+    "pred_anom": -2.4115,
+    "category": "Low"
+  },
+  {
+    "point_id": "110",
+    "longitude": 112.673466,
+    "latitude": -7.992691,
+    "ndvi_mean": 0.5072,
+    "pred_anom": -1.1486,
+    "category": "Low"
+  },
+  {
+    "point_id": "111",
+    "longitude": 112.673429,
+    "latitude": -7.983649,
+    "ndvi_mean": 0.4428,
+    "pred_anom": -0.7186,
+    "category": "Medium"
+  },
+  {
+    "point_id": "112",
+    "longitude": 112.673392,
+    "latitude": -7.974608,
+    "ndvi_mean": 0.3522,
+    "pred_anom": -0.1144,
+    "category": "Medium"
+  },
+  {
+    "point_id": "113",
+    "longitude": 112.682574,
+    "latitude": -8.001696,
+    "ndvi_mean": 0.6175,
+    "pred_anom": -1.8848,
+    "category": "Low"
+  },
+  {
+    "point_id": "114",
+    "longitude": 112.682536,
+    "latitude": -7.992654,
+    "ndvi_mean": 0.4636,
+    "pred_anom": -0.8575,
+    "category": "Low"
+  },
+  {
+    "point_id": "115",
+    "longitude": 112.682499,
+    "latitude": -7.983613,
+    "ndvi_mean": 0.4666,
+    "pred_anom": -0.8775,
+    "category": "Low"
+  },
+  {
+    "point_id": "116",
+    "longitude": 112.69157,
+    "latitude": -7.983576,
+    "ndvi_mean": 0.5171,
+    "pred_anom": -1.2145,
+    "category": "Low"
+  }
+]

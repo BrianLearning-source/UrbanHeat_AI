@@ -1,0 +1,31 @@
+{
+  "dataset_sha256": "5867b76ff23e78a5721432099f88dcd9d8d6bf6d82aa21af9ed55cb251b6b70b",
+  "interpretation": "Metrics describe prediction of stored numeric labels only; they are not Celsius-accuracy or physical-calibration results.",
+  "metric_unit": "UNKNOWN",
+  "models": {
+    "historical_climatology": {
+      "mae": 2.325075520833325,
+      "prediction_bias": -1.3906093749999877,
+      "r2": -0.8273464283310303,
+      "rmse": 2.8388409941566146
+    },
+    "linear_regression": {
+      "mae": 1.7895321346591126,
+      "prediction_bias": -0.6860519622729002,
+      "r2": -0.12705483649381266,
+      "rmse": 2.2294777740498275
+    },
+    "random_forest": {
+      "mae": 2.1700572344373166,
+      "prediction_bias": 1.2404162729298784,
+      "r2": -0.5391950501248257,
+      "rmse": 2.6054182607616414
+    }
+  },
+  "source_provenance": "UNKNOWN",
+  "split_strategy": "chronological",
+  "status": "EXPLORATORY_NUMERIC_LABEL_ONLY",
+  "target_unit": "UNKNOWN",
+  "test_rows": 3840,
+  "train_rows": 11649
+}

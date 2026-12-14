@@ -219,6 +219,17 @@ class _HotspotsPageState extends State<HotspotsPage> {
                         'No model output is available for the shared weeks.',
                       );
                     }
+                    final temps = hotspots
+                        .map((item) => item.temp)
+                        .where((value) => value.isFinite)
+                        .toList();
+                    final minTemp = temps.isEmpty
+                        ? 0.0
+                        : temps.reduce((a, b) => a < b ? a : b);
+                    final maxTemp = temps.isEmpty
+                        ? 0.0
+                        : temps.reduce((a, b) => a > b ? a : b);
+                    const unifiedNavy = Color(0xFF00004D);
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -238,21 +249,29 @@ class _HotspotsPageState extends State<HotspotsPage> {
                                     hotspot.longitude!,
                                   ),
                                   label: '${hotspot.rank}',
-                                  title: 'Point ID #${hotspot.gridId}',
+                                  pointId: int.tryParse(hotspot.gridId),
+                                  model1LstC: hotspot.temp,
+                                  title:
+                                      'Rank #${hotspot.rank} · Point ID #${hotspot.gridId}',
                                   description:
                                       'Model 1 predicted LST: '
                                       '${hotspot.temp.toStringAsFixed(2)} °C',
-                                  color: hotspot.rank == 1
-                                      ? AppColors.heatHigh
-                                      : AppColors.accent,
+                                  color: unifiedNavy,
                                   value: hotspot.temp,
-                                  minimum: hotspots.map((item) => item.temp).reduce((a, b) => a < b ? a : b),
-                                  maximum: hotspots.map((item) => item.temp).reduce((a, b) => a > b ? a : b),
+                                  minimum: minTemp,
+                                  maximum: maxTemp,
                                 ),
                           ],
                           height: 280,
+                          minZoom: 10.5,
+                          maxFitZoom: 13.5,
                           showHeatSurface: false,
                           colorScaleLabel: 'Model 1 predicted LST (°C)',
+                          markerLegend: _HotspotsMarkerLegend(
+                            minTemp: minTemp,
+                            maxTemp: maxTemp,
+                            count: hotspots.length,
+                          ),
                           infoMessage: 'Grid points are real model outputs; '
                               'district labels are not supplied by the API.',
                           emptyMessage: 'The API returned hotspots without '
@@ -470,12 +489,6 @@ class _HotspotClusterCard extends StatelessWidget {
   String get _status =>
       item.riskLevel == 'HIGH' ? 'Potential hotspot' : 'Elevated risk';
 
-  Color get _rankColor => switch (item.rank) {
-    1 => AppColors.heatHigh,
-    2 => AppColors.accent,
-    _ => AppColors.heatMedium,
-  };
-
   Color get _statusColor =>
       item.riskLevel == 'HIGH' ? AppColors.heatHigh : AppColors.heatMedium;
 
@@ -489,42 +502,53 @@ class _HotspotClusterCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: AppSpacing.lg + AppSpacing.xs / 2,
-                height: AppSpacing.lg + AppSpacing.xs / 2,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
-                  color: _rankColor,
+                  color: const Color(0xFF00004D),
                   shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x2400004D),
+                      blurRadius: 6,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
                 ),
                 child: Center(
                   child: Text(
-                    '${item.rank}',
+                    '#${item.rank}',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.surface,
-                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
                     ),
                     maxLines: 1,
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.xs),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       _title,
-                      style: AppTextStyles.body.copyWith(
-                        fontWeight: FontWeight.w600,
+                      style: AppTextStyles.bodyLarge.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
                       ),
                       maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: AppSpacing.xs),
+                    const SizedBox(height: 2),
                     Text(
                       _subtitle,
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.textSecondary,
                       ),
                       maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     if (item.latitude != null && item.longitude != null)
                       Text(
@@ -538,22 +562,31 @@ class _HotspotClusterCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: AppSpacing.xs),
-              SizedBox(
-                width: AppSpacing.xl * 2 + AppSpacing.sm,
+              const SizedBox(width: AppSpacing.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: AppSpacing.roundedSm,
+                  border: Border.all(color: AppColors.border),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      '${item.temp.toStringAsFixed(1)}°C',
+                      '${item.temp.toStringAsFixed(2)} °C',
                       style: AppTextStyles.tabular(
-                        fontSize: 18,
+                        fontSize: 16,
                         fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
                       ),
                       maxLines: 1,
                     ),
                     Text(
-                      'Predicted LST',
+                      'Model 1 LST',
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.textSecondary,
                       ),
@@ -564,6 +597,8 @@ class _HotspotClusterCard extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.sm),
+          const Divider(height: 1, color: AppColors.border),
           const SizedBox(height: AppSpacing.sm),
           Row(
             children: [
@@ -584,26 +619,102 @@ class _HotspotClusterCard extends StatelessWidget {
                         _status,
                         style: AppTextStyles.caption.copyWith(
                           color: _statusColor,
+                          fontWeight: FontWeight.w600,
                         ),
                         maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
-              InkWell(
-                onTap: onInspect,
-                borderRadius: AppSpacing.roundedSm,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+              TextButton.icon(
+                onPressed: onInspect,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.accent,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                    vertical: AppSpacing.xs,
+                  ),
+                ),
+                icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                label: const Text(
+                  'Inspect Area',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+
+class _HotspotsMarkerLegend extends StatelessWidget {
+  const _HotspotsMarkerLegend({
+    required this.minTemp,
+    required this.maxTemp,
+    required this.count,
+  });
+
+  final double minTemp;
+  final double maxTemp;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: AppSpacing.cardPaddingAll,
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: AppSpacing.roundedSm,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Hotspot Marker Legend',
+            style: AppTextStyles.caption.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF00004D),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: const Center(
                   child: Text(
-                    'Inspect area →',
-                    style: AppTextStyles.body.copyWith(
-                      color: AppColors.accent,
-                      fontWeight: FontWeight.w600,
+                    '1',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
                     ),
-                    maxLines: 1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Navy pin indicates a ranked Kota Malang hotspot grid point. '
+                  'The white number shows rank (#1 = highest Model 1 predicted LST; '
+                  'top $count range: ${minTemp.toStringAsFixed(2)}–${maxTemp.toStringAsFixed(2)} °C). '
+                  'Exact °C values are shown in the ranking list below.',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.textSecondary,
                   ),
                 ),
               ),

@@ -21,3 +21,6 @@ __pycache__/
 
 # macOS archive artifacts
 __MACOSX/
+
+Backend/secrets/
+Backend/.env

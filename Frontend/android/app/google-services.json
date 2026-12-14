@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1050675423206",
+    "project_id": "urbanheat-ai-33e1b",
+    "storage_bucket": "urbanheat-ai-33e1b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1050675423206:android:dc86ced63d635b177a1827",
+        "android_client_info": {
+          "package_name": "com.example.urbanheat_ai"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCfVaSdn7NFRgwlY1IZnLs63hDtGnLp3Gs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
