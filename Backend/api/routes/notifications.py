@@ -248,9 +248,7 @@ def dispatch_notification_event(
         )
         preference_rows = getattr(preferences, "data", None) or []
     except Exception as exc:
-        logger.warning(
-            "Unable to load notification preferences: %s", type(exc).__name__
-        )
+        logger.exception("Unable to save in-app notification")
         return failure(
             push_status="failed",
             detail="Unable to load notification preferences; push was not attempted.",
@@ -263,6 +261,7 @@ def dispatch_notification_event(
         in_app_enabled = bool(preference_rows[0].get("in_app_enabled", True))
         push_enabled = bool(preference_rows[0].get("push_enabled", True))
 
+    
     if in_app_enabled and not in_app_saved:
         try:
             client.table("notifications").insert(
@@ -271,8 +270,7 @@ def dispatch_notification_event(
                     "title": payload.title,
                     "message": payload.message,
                     "type": payload.type,
-                    "action_route": payload.action_route,
-                    "metadata": payload.metadata,
+                    "target_route": payload.action_route,
                     "event_key": payload.event_key,
                 }
             ).execute()
@@ -281,17 +279,18 @@ def dispatch_notification_event(
             if _is_duplicate_violation(exc):
                 in_app_saved = True
             else:
-                logger.warning(
-                    "Unable to save in-app notification: %s", type(exc).__name__
+                logger.exception(
+                    "Unable to save in-app notification"
                 )
                 return failure(
                     push_status="skipped",
                     detail=(
-                        "In-app notification could not be saved; push was not "
-                        "attempted and the event will be retried."
+                        "In-app notification could not be saved; "
+                        "push was not attempted and the event will be retried."
                     ),
                     last_error="in_app_insert_failed",
                 )
+
 
     if not push_enabled:
         ledger_updated = finalize(
@@ -646,9 +645,43 @@ def _load_fcm_service_account() -> dict[str, Any] | None:
         )
         return None
 
-    if not isinstance(parsed, dict) or not parsed.get("project_id"):
-        logger.error("FCM service-account data is missing project_id.")
+    if not isinstance(parsed, dict):
+        logger.error("FCM service-account data is not a JSON object.")
         return None
+
+    required_fields = (
+        "type",
+        "project_id",
+        "private_key_id",
+        "private_key",
+        "client_email",
+        "token_uri",
+    )
+    missing_fields = [
+        field
+        for field in required_fields
+        if not isinstance(parsed.get(field), str) or not parsed[field].strip()
+    ]
+    if missing_fields:
+        logger.error(
+            "FCM service-account data is missing required fields: %s",
+            ",".join(missing_fields),
+        )
+        return None
+
+    if parsed["type"] != "service_account":
+        logger.error("FCM service-account data has an unsupported type.")
+        return None
+
+    project_id = parsed["project_id"].strip()
+    expected_project_id = settings.fcm_expected_project_id.strip()
+    if expected_project_id and project_id != expected_project_id:
+        logger.error(
+            "FCM service-account project_id does not match the configured "
+            "expected project_id."
+        )
+        return None
+
     return parsed
 
 
@@ -700,24 +733,50 @@ def _send_fcm_v1(
         return True, False
     if response.status_code == 401:
         raise _FcmAuthExpired
-    if response.status_code == 404:
+
+    error_status, message, error_codes = _fcm_error_diagnostic(response)
+    if "UNREGISTERED" in error_codes:
         return False, True
 
-    if response.status_code == 400:
-        try:
-            error_body = response.json()
-        except ValueError:
-            error_body = {}
-        details = error_body.get("error", {}).get("details", [])
-        if any(
-            detail.get("errorCode") == "UNREGISTERED"
-            for detail in details
-            if isinstance(detail, dict)
-        ):
-            return False, True
-
-    logger.warning("FCM send returned HTTP %s.", response.status_code)
+    logger.warning(
+        "FCM send rejected: http_status=%s firebase_status=%s "
+        "firebase_error_codes=%s message=%s",
+        response.status_code,
+        error_status or "-",
+        ",".join(error_codes) or "-",
+        message or "-",
+    )
     return False, False
+
+
+def _fcm_error_diagnostic(
+    response: httpx.Response,
+) -> tuple[str, str, list[str]]:
+    try:
+        error_body = response.json()
+    except (TypeError, ValueError):
+        error_body = {}
+
+    if not isinstance(error_body, dict):
+        return "", "", []
+
+    error = error_body.get("error")
+    if not isinstance(error, dict):
+        return "", "", []
+
+    error_status = str(error.get("status") or "")
+    message = str(error.get("message") or "")
+    error_codes: list[str] = []
+    details = error.get("details")
+    if isinstance(details, list):
+        for detail in details:
+            if not isinstance(detail, dict):
+                continue
+            error_code = detail.get("errorCode")
+            if error_code:
+                error_codes.append(str(error_code))
+
+    return error_status, message[:512], error_codes
 
 
 def _fcm_data(payload: NotificationDispatchRequest) -> dict[str, str]:

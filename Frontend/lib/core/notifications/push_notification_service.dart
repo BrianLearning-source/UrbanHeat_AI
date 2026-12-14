@@ -16,7 +16,9 @@ import 'device_token_coordinator.dart';
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
-    await Firebase.initializeApp();
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp();
+    }
   } catch (error) {
     debugPrint('Firebase background init skipped: $error');
   }
@@ -68,6 +70,12 @@ class PushNotificationService implements ReminderScheduler {
     if (_initialized) return;
     _initialized = true;
 
+    try {
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    } catch (error) {
+      debugPrint('FCM background handler registration failed: $error');
+    }
+
     await _initLocalNotifications();
     await _initFirebaseMessaging();
     _listenToAuthStateChanges();
@@ -113,7 +121,6 @@ class PushNotificationService implements ReminderScheduler {
     }
 
     try {
-      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
       final messaging = FirebaseMessaging.instance;
       final settings = await messaging.requestPermission();
       _systemPermissionGranted =

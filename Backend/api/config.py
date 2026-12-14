@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     cors_allow_origins: str = Field(default="")
     notification_dispatch_secret: str = Field(default="")
     fcm_service_account_json: str = Field(default="")
+    fcm_expected_project_id: str = Field(default="")
     notification_dispatch_lease_seconds: int = Field(default=120, ge=1)
     notification_dispatch_max_attempts: int = Field(default=5, ge=1)
     notification_dispatch_retry_delay_seconds: int = Field(default=60, ge=0)

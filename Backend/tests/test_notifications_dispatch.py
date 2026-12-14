@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
 from typing import Any
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -778,6 +780,27 @@ def test_fcm_401_refreshes_access_token_once() -> None:
     assert len(sender.calls) == 2
 
 
+def test_fcm_access_token_error_marks_dispatch_retryable() -> None:
+    client = _FakeClient()
+
+    def token_fn(_info: dict[str, Any]) -> str:
+        raise RuntimeError("credential refresh failed")
+
+    result = dispatch_notification_event(
+        _payload(),
+        client=client,  # type: ignore[arg-type]
+        service_account_info={"project_id": "demo-project"},
+        send_fn=_Sender([]),
+        token_fn=token_fn,
+    )
+
+    assert result.dispatch_status == "failed"
+    assert result.push_status == "failed"
+    assert client.ledger.rows[("user-1", EVENT_KEY)]["last_error"] == (
+        "fcm_token_error:RuntimeError"
+    )
+
+
 class _HttpResponse:
     def __init__(self, status_code: int, body: Any = None):
         self.status_code = status_code
@@ -801,11 +824,10 @@ def _send(monkeypatch: pytest.MonkeyPatch, response: _HttpResponse) -> tuple[boo
     )
 
 
-def test_fcm_send_classifies_success_and_unregistered(
+def test_fcm_send_classifies_success(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert _send(monkeypatch, _HttpResponse(200)) == (True, False)
-    assert _send(monkeypatch, _HttpResponse(404)) == (False, True)
 
 
 def test_fcm_send_raises_on_401(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -824,6 +846,112 @@ def test_fcm_send_treats_unregistered_detail_as_invalid(
     assert _send(monkeypatch, response) == (False, True)
 
 
+@pytest.mark.parametrize(
+    ("status_code", "body"),
+    [
+        (
+            400,
+            {
+                "error": {
+                    "status": "INVALID_ARGUMENT",
+                    "message": "Sender ID mismatch",
+                    "details": [{"errorCode": "SENDER_ID_MISMATCH"}],
+                }
+            },
+        ),
+        (
+            403,
+            {
+                "error": {
+                    "status": "PERMISSION_DENIED",
+                    "message": "Permission denied",
+                    "details": [{"errorCode": "PERMISSION_DENIED"}],
+                }
+            },
+        ),
+        (
+            400,
+            {
+                "error": {
+                    "status": "INVALID_ARGUMENT",
+                    "message": "Invalid argument",
+                    "details": [{"errorCode": "INVALID_ARGUMENT"}],
+                }
+            },
+        ),
+        (
+            400,
+            {
+                "error": {
+                    "status": "INVALID_ARGUMENT",
+                    "message": "Third-party auth error",
+                    "details": [{"errorCode": "THIRD_PARTY_AUTH_ERROR"}],
+                }
+            },
+        ),
+        (
+            404,
+            {
+                "error": {
+                    "status": "NOT_FOUND",
+                    "message": "Project or endpoint not found",
+                    "details": [{"errorCode": "NOT_FOUND"}],
+                }
+            },
+        ),
+        (429, {"error": {"status": "RESOURCE_EXHAUSTED"}}),
+        (503, {"error": {"status": "UNAVAILABLE"}}),
+    ],
+)
+def test_fcm_send_treats_non_unregistered_errors_as_transient(
+    monkeypatch: pytest.MonkeyPatch,
+    status_code: int,
+    body: Any,
+) -> None:
+    assert _send(monkeypatch, _HttpResponse(status_code, body)) == (False, False)
+
+
+def test_fcm_send_logs_safe_diagnostic_without_device_token(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    response = _HttpResponse(
+        403,
+        {
+            "error": {
+                "status": "PERMISSION_DENIED",
+                "message": "Permission denied",
+                "details": [{"errorCode": "PERMISSION_DENIED"}],
+            }
+        },
+    )
+
+    assert _send(monkeypatch, response) == (False, False)
+    assert "http_status=403" in caplog.text
+    assert "firebase_status=PERMISSION_DENIED" in caplog.text
+    assert "firebase_error_codes=PERMISSION_DENIED" in caplog.text
+    assert "device-token" not in caplog.text
+
+
+def test_fcm_send_network_timeout_is_transient(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def raise_timeout(*_args: Any, **_kwargs: Any) -> None:
+        raise httpx.TimeoutException("timeout")
+
+    monkeypatch.setattr(notifications.httpx, "post", raise_timeout)
+
+    with pytest.raises(httpx.TimeoutException):
+        _send_fcm_v1(
+            project_id="demo-project",
+            device_token="device-token",
+            access_token="access-token",
+            title="Title",
+            body="Body",
+            data={"event_key": EVENT_KEY},
+        )
+
+
 def test_fcm_send_treats_server_error_as_transient(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -832,6 +960,7 @@ def test_fcm_send_treats_server_error_as_transient(
 
 def test_service_account_parser_rejects_malformed_json_without_leaking(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(
         notifications.settings,
@@ -840,6 +969,18 @@ def test_service_account_parser_rejects_malformed_json_without_leaking(
     )
 
     assert _load_fcm_service_account() is None
+    assert "{this-is-not-json" not in caplog.text
+
+
+def _service_account_info(project_id: str = "demo-project") -> dict[str, str]:
+    return {
+        "type": "service_account",
+        "project_id": project_id,
+        "private_key_id": "key-id",
+        "private_key": "private-key",
+        "client_email": f"firebase-adminsdk@{project_id}.iam.gserviceaccount.com",
+        "token_uri": "https://oauth2.googleapis.com/token",
+    }
 
 
 def test_service_account_parser_accepts_inline_json(
@@ -847,8 +988,42 @@ def test_service_account_parser_accepts_inline_json(
 ) -> None:
     monkeypatch.setattr(
         notifications.settings,
+        "fcm_expected_project_id",
+        "",
+    )
+    monkeypatch.setattr(
+        notifications.settings,
         "fcm_service_account_json",
-        '{"project_id": "demo-project"}',
+        json.dumps(_service_account_info()),
     )
 
-    assert _load_fcm_service_account() == {"project_id": "demo-project"}
+    assert _load_fcm_service_account() == _service_account_info()
+
+
+def test_service_account_parser_rejects_missing_required_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        notifications.settings,
+        "fcm_service_account_json",
+        json.dumps({"project_id": "demo-project"}),
+    )
+
+    assert _load_fcm_service_account() is None
+
+
+def test_service_account_parser_rejects_project_id_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        notifications.settings,
+        "fcm_service_account_json",
+        json.dumps(_service_account_info("backend-project")),
+    )
+    monkeypatch.setattr(
+        notifications.settings,
+        "fcm_expected_project_id",
+        "flutter-project",
+    )
+
+    assert _load_fcm_service_account() is None
