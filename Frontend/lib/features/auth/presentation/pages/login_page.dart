@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -155,8 +156,9 @@ class _LoginScreenState extends State<LoginScreen>
     setState(() => _isSubmitting = true);
 
     try {
-      final redirectUri = Uri.parse(Uri.base.origin)
-          .resolve(_safeRedirectLocation);
+      final redirectUri = kIsWeb
+          ? Uri.parse(Uri.base.origin).resolve(_safeRedirectLocation)
+          : Uri.parse('id.ac.polinema.urbanheat://login-callback');
 
       await widget.authRepository.signInWithGoogle(
         redirectTo: redirectUri.toString(),
