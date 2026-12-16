@@ -29,6 +29,9 @@ def get_hotspots(
         point for point in heatmap.points if point.predicted_lst_c is not None
     ]
     ranked.sort(key=lambda point: point.predicted_lst_c, reverse=True)
+    source_table = MODEL1_TABLE
+    if "model1" in heatmap.layers and heatmap.layers["model1"].source_table:
+        source_table = heatmap.layers["model1"].source_table
     city_mean = (
         sum(point.predicted_lst_c for point in ranked) / len(ranked)
         if ranked
@@ -52,14 +55,14 @@ def get_hotspots(
                 predicted_lst_c=point.predicted_lst_c,
                 predicted_anomaly_c=point.predicted_anomaly_c,
                 relation_to_city_mean=relation,
-                source_table=MODEL1_TABLE,
+                source_table=source_table,
             )
         )
     return HotspotsResponse(
         week=heatmap.week,
         weekday=heatmap.weekday,
         model=heatmap.requested_models,
-        source_table=MODEL1_TABLE,
+        source_table=source_table,
         grid_points=heatmap.grid_points,
         ranked_points=len(ranked),
         city_mean_lst_c=city_mean,

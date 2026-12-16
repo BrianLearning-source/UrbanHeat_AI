@@ -67,6 +67,103 @@ def _grid_rows(rows: list[dict]) -> list[dict]:
     return grid
 
 
+def _finite_int(value: object) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _v2_heatmap(
+    repository, target_week: Date, requested: list[str]
+) -> HeatmapResponse | None:
+    """Return v2 weekly point predictions when the week exists in the v2 table."""
+    try:
+        rows = repository.fetch_weekly_lst_points(target_week.isoformat())
+    except (RepositoryError, AttributeError):
+        return None
+    if not rows:
+        return None
+
+    points: list[HeatmapPoint] = []
+    for row in rows:
+        point_id = _finite_int(row.get("point_id"))
+        latitude = _finite(row.get("latitude"))
+        longitude = _finite(row.get("longitude"))
+        value = _finite(row.get("predicted_lst_c"))
+        if (
+            point_id is None
+            or latitude is None
+            or longitude is None
+            or value is None
+        ):
+            continue
+        points.append(
+            HeatmapPoint(
+                point_id=point_id,
+                latitude=latitude,
+                longitude=longitude,
+                predicted_lst_c=value,
+                predicted_anomaly_c=None,
+                lst_status=(
+                    "available" if "model1" in requested else "not_requested"
+                ),
+                anomaly_status="not_available",
+                observed_lst_c=None,
+                model_version=str(row.get("model_version") or "v2"),
+            )
+        )
+    if not points:
+        return None
+    points.sort(key=lambda item: item.point_id)
+    versions = sorted(
+        {
+            str(row.get("model_version"))
+            for row in rows
+            if row.get("model_version") not in (None, "")
+        }
+    )
+    version_text = ", ".join(versions) or "v2"
+
+    layers: dict[str, HeatmapLayerStatus] = {}
+    if "model1" in requested:
+        layers["model1"] = HeatmapLayerStatus(
+            source_table="weekly_lst_prediction_point",
+            week_column="week_start",
+            available_points=len(points),
+            missing_points=0,
+            notes=[f"v2 weekly point predictions ({version_text})."],
+        )
+    if "model2" in requested:
+        layers["model2"] = HeatmapLayerStatus(
+            source_table="weekly_lst_prediction_point",
+            week_column="week_start",
+            available_points=0,
+            missing_points=len(points),
+            notes=[
+                "Model 2 anomaly is not available for v2 weekly point predictions."
+            ],
+        )
+
+    return HeatmapResponse(
+        week=target_week,
+        weekday=target_week.strftime("%A"),
+        requested_models=requested,
+        grid_points=len(points),
+        returned_points=len(points),
+        points=points,
+        layers=layers,
+        warnings=[
+            "This week uses weekly_lst_prediction_point (model_version "
+            f"{version_text}); Model 1 is available, Model 2 anomaly is "
+            "not available."
+        ],
+        model_versions=versions,
+    )
+
+
 @router.get("/heatmap", response_model=HeatmapResponse)
 def get_heatmap(
     week: str = Query(..., description="Monday date, YYYY-MM-DD"),
@@ -79,6 +176,10 @@ def get_heatmap(
     requested = _requested_models(model)
     fallback = settings.aqua_share_fallback
     warnings: list[str] = []
+
+    v2_response = _v2_heatmap(repository, target_week, requested)
+    if v2_response is not None:
+        return v2_response
 
     try:
         grid = _grid_rows(repository.fetch_grid_points())

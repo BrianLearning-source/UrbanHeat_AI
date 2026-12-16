@@ -45,6 +45,7 @@ class HeatmapPoint(BaseModel):
     anomaly_status: str
     observed_lst_c: float | None = None
     observed_label: str = "lst_weekly_real: historical observed LST, not a prediction"
+    model_version: str | None = None
 
 
 class HeatmapResponse(BaseModel):
@@ -56,6 +57,7 @@ class HeatmapResponse(BaseModel):
     points: list[HeatmapPoint]
     layers: dict[str, HeatmapLayerStatus]
     warnings: list[str] = Field(default_factory=list)
+    model_versions: list[str] = Field(default_factory=list)
 
 
 class PredictRequest(BaseModel):
@@ -140,4 +142,41 @@ class ObservationsResponse(BaseModel):
     count: int
     truncated: bool
     rows: list[Observation]
+    notes: list[str] = Field(default_factory=list)
+
+
+class WeeklyLstDistrict(BaseModel):
+    kecamatan: str
+    week_start: _dt.date
+    n_points: int | None = None
+    predicted_lst_c: float | None = None
+    model_version: str | None = None
+
+
+class WeeklyLstResponse(BaseModel):
+    week: _dt.date | None = None
+    source_table: str
+    districts: list[WeeklyLstDistrict]
+    available_weeks: list[_dt.date] = Field(default_factory=list)
+    model_versions: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class MitigationSuggestion(BaseModel):
+    category: str
+    title: str
+    target: str
+    impact: str
+    description: str
+    badge: str
+    details: str
+
+
+class MitigationsResponse(BaseModel):
+    point_id: int
+    week_start: _dt.date
+    model_version: str | None = None
+    basis: str
+    feature_values: dict[str, object] = Field(default_factory=dict)
+    mitigations: list[MitigationSuggestion] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)

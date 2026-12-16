@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends
 from ..config import settings
 from ..dependencies import get_model_bundles, get_repository
 from ..models_loader import predict_layer
-from ..repositories.supabase import MODEL1_TABLE, MODEL2_TABLE
+from ..repositories.supabase import MODEL1_TABLE, MODEL2_TABLE, RepositoryError
 from ..schemas import ModelOutput, PredictRequest, PredictResponse
 
 router = APIRouter(tags=["predict"])
@@ -161,6 +161,49 @@ def predict(
             "Model 1 LST and Model 2 anomaly are separate layers; they are not "
             "averaged or added together."
         )
+
+    if outputs["model1"].status != "available":
+        try:
+            v2_rows = repository.fetch_weekly_lst_points(week, point_id)
+        except (RepositoryError, AttributeError):
+            v2_rows = []
+        v2_row = v2_rows[0] if v2_rows else None
+        v2_value = _finite(v2_row.get("predicted_lst_c")) if v2_row else None
+        if v2_row is not None and v2_value is not None:
+            version = str(v2_row.get("model_version") or "v2")
+            if latitude is None:
+                latitude = _finite(v2_row.get("latitude"))
+            if longitude is None:
+                longitude = _finite(v2_row.get("longitude"))
+            outputs["model1"] = ModelOutput(
+                status="available",
+                model_version=version,
+                target="weekly_lst_prediction_point.predicted_lst_c",
+                unit="degree_Celsius",
+                value_c=v2_value,
+                source_table="weekly_lst_prediction_point",
+                features=[],
+                feature_values={},
+                notes=[
+                    "v2 weekly point prediction; feature values are not stored "
+                    "in weekly_lst_prediction_point.",
+                ],
+            )
+            outputs["model2"] = ModelOutput(
+                status="not_available",
+                model_version=None,
+                target="spatial_anomaly_c",
+                unit="degree_Celsius",
+                source_table="weekly_lst_prediction_point",
+                features=[],
+                notes=[
+                    "Model 2 anomaly is not available for v2 weekly point predictions."
+                ],
+            )
+            warnings.append(
+                "This point/week uses weekly_lst_prediction_point "
+                f"(model_version {version}); Model 2 anomaly is not available."
+            )
 
     return PredictResponse(
         point_id=point_id,
