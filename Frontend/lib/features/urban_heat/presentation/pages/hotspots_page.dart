@@ -44,8 +44,9 @@ class _HotspotsPageState extends State<HotspotsPage> {
   @override
   void initState() {
     super.initState();
-    _profileStream = widget.profileRepository?.watchProfile() ??
-    Stream<UserProfile?>.value(null);
+    _profileStream =
+        widget.profileRepository?.watchProfile() ??
+        Stream<UserProfile?>.value(null);
 
     final apiRepository = widget.apiRepository;
     if (apiRepository != null) {
@@ -140,9 +141,8 @@ class _HotspotsPageState extends State<HotspotsPage> {
                           padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                           child: _HotspotClusterCard(
                             item: item,
-                            onInspect: () => context.go(
-                              hotspotAreaDetailPath(item),
-                            ),
+                            onInspect: () =>
+                                context.go(hotspotAreaDetailPath(item)),
                           ),
                         ),
                       ),
@@ -196,7 +196,7 @@ class _HotspotsPageState extends State<HotspotsPage> {
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   'Top grid points ranked by Model 1 predicted LST for the '
-                  'latest week available from both models.',
+                  'latest available week.',
                   style: AppTextStyles.caption.copyWith(
                     color: AppColors.textSecondary,
                   ),
@@ -272,21 +272,23 @@ class _HotspotsPageState extends State<HotspotsPage> {
                             maxTemp: maxTemp,
                             count: hotspots.length,
                           ),
-                          infoMessage: 'Grid points are real model outputs; '
+                          infoMessage:
+                              'Grid points are real model outputs; '
                               'district labels are not supplied by the API.',
-                          emptyMessage: 'The API returned hotspots without '
+                          emptyMessage:
+                              'The API returned hotspots without '
                               'grid coordinates.',
                         ),
                         const SizedBox(height: AppSpacing.lg),
                         ...hotspots.map(
                           (item) => Padding(
-                            padding:
-                                const EdgeInsets.only(bottom: AppSpacing.sm),
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.sm,
+                            ),
                             child: _LiveHotspotCard(
                               item: item,
-                              onInspect: () => context.go(
-                                hotspotAreaDetailPath(item),
-                              ),
+                              onInspect: () =>
+                                  context.go(hotspotAreaDetailPath(item)),
                             ),
                           ),
                         ),
@@ -362,7 +364,6 @@ class _HotspotsPageState extends State<HotspotsPage> {
       ],
     );
   }
-
 }
 
 @visibleForTesting
@@ -651,7 +652,6 @@ class _HotspotClusterCard extends StatelessWidget {
     );
   }
 }
-
 
 class _HotspotsMarkerLegend extends StatelessWidget {
   const _HotspotsMarkerLegend({

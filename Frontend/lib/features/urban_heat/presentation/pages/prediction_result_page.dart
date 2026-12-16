@@ -266,6 +266,7 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                               label: 'View Detailed Analysis →',
                               onPressed: () => context.go(
                                 '/hotspots/area/${prediction.pointId}/factors',
+                                extra: {'week': prediction.weekStart},
                               ),
                             ),
                             const SizedBox(height: AppSpacing.sm),

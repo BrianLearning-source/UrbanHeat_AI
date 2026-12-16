@@ -18,7 +18,12 @@ import '../../../profile/domain/repositories/profile_repository.dart';
 enum ApiHeatLayer { lst, anomaly }
 
 class HeatmapPage extends StatefulWidget {
-  const HeatmapPage({super.key, this.repository, this.apiRepository, this.profileRepository,});
+  const HeatmapPage({
+    super.key,
+    this.repository,
+    this.apiRepository,
+    this.profileRepository,
+  });
 
   final HeatmapObservationRepository? repository;
   final UrbanHeatApiRepository? apiRepository;
@@ -45,9 +50,10 @@ class _HeatmapPageState extends State<HeatmapPage> {
   @override
   void initState() {
     super.initState();
-    _profileStream = widget.profileRepository?.watchProfile() ??
-    Stream<UserProfile?>.value(null);
-    
+    _profileStream =
+        widget.profileRepository?.watchProfile() ??
+        Stream<UserProfile?>.value(null);
+
     if (widget.apiRepository != null) {
       _apiFuture = _loadApiHeatmap();
     } else {
@@ -122,10 +128,15 @@ class _HeatmapPageState extends State<HeatmapPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              StreamBuilder<UserProfile?>(stream: _profileStream, builder: (context, snapshot) {
-                return AppTopBar(avatarUrl: snapshot.data?.avatarUrl, onProfileTap: () => context.go('/profile'),);
-              },
-            ),
+              StreamBuilder<UserProfile?>(
+                stream: _profileStream,
+                builder: (context, snapshot) {
+                  return AppTopBar(
+                    avatarUrl: snapshot.data?.avatarUrl,
+                    onProfileTap: () => context.go('/profile'),
+                  );
+                },
+              ),
               Padding(
                 padding: AppSpacing.screenPaddingH,
                 child: Column(
@@ -137,11 +148,11 @@ class _HeatmapPageState extends State<HeatmapPage> {
                     Text(
                       apiRepository == null
                           ? 'Recorded observation locations. The surface is '
-                              'IDW-interpolated from stored lst values; '
-                              'its units and measurement provenance are unverified.'
+                                'IDW-interpolated from stored lst values; '
+                                'its units and measurement provenance are unverified.'
                           : 'Model outputs on the real Kota Malang grid. '
-                              'Model 1 shows absolute LST (°C); Model 2 shows an '
-                              'independent spatial anomaly (°C).',
+                                'Model 1 shows absolute LST (°C); Model 2 shows an '
+                                'independent spatial anomaly (°C).',
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.textSecondary,
                       ),
@@ -175,9 +186,7 @@ class _HeatmapPageState extends State<HeatmapPage> {
                             return _buildApiLoading();
                           }
                           if (_apiError != null || snapshot.hasError) {
-                            return _buildApiError(
-                              _apiError ?? snapshot.error!,
-                            );
+                            return _buildApiError(_apiError ?? snapshot.error!);
                           }
                           final data = snapshot.data ?? _lastApiData;
                           if (data == null || data.predictedPoints.isEmpty) {
@@ -193,7 +202,8 @@ class _HeatmapPageState extends State<HeatmapPage> {
                       onPressed: () => context.go(
                         '/heatmap/prediction',
                         extra: {
-                          'pointId': _selectedApiPointId ??
+                          'pointId':
+                              _selectedApiPointId ??
                               _lastApiData?.predictedPoints.first.pointId,
                           'week': _selectedWeek,
                         },
@@ -210,29 +220,32 @@ class _HeatmapPageState extends State<HeatmapPage> {
   }
 
   Widget _buildApiLoading() => UrbanHeatMap(
-        height: 360,
-        isLoading: true,
-        emptyMessage: 'No model output is available for the selected week.',
-      );
+    height: 360,
+    isLoading: true,
+    emptyMessage: 'No model output is available for the selected week.',
+  );
 
   Widget _buildApiError(Object error) => UrbanHeatMap(
-        height: 360,
-        error: error,
-        onRetry: _retry,
-        emptyMessage: 'No model output is available for the selected week.',
-      );
+    height: 360,
+    error: error,
+    onRetry: _retry,
+    emptyMessage: 'No model output is available for the selected week.',
+  );
 
   Widget _buildApiEmpty(ApiHeatmapData? data) => UrbanHeatMap(
-        height: 360,
-        emptyMessage: data == null
-            ? 'The backend did not return heatmap data.'
-            : 'No grid point has a model output for ${_formatApiDate(data.week)}. '
-                'Missing values are not filled with estimates.',
-      );
+    height: 360,
+    emptyMessage: data == null
+        ? 'The backend did not return heatmap data.'
+        : 'No grid point has a model output for ${_formatApiDate(data.week)}. '
+              'Missing values are not filled with estimates.',
+  );
 
   Widget _buildApiHeatmap(ApiHeatmapData data) {
     final week = _selectedWeek ?? data.week ?? DateTime.now();
-    final isAnomaly = _apiLayer == ApiHeatLayer.anomaly;
+    final anomalyAvailable = data.points.any(
+      (point) => point.predictedAnomalyC != null,
+    );
+    final isAnomaly = _apiLayer == ApiHeatLayer.anomaly && anomalyAvailable;
     final observations = _apiObservations(data, week);
     final heatSurfaceSamples = buildHeatSurfaceSamples(
       data.points,
@@ -308,20 +321,26 @@ class _HeatmapPageState extends State<HeatmapPage> {
               ChoiceChip(
                 label: const Text('Model 1 · LST (°C)'),
                 selected: !isAnomaly,
-                onSelected: (_) =>
-                    setState(() => _apiLayer = ApiHeatLayer.lst),
+                onSelected: (_) => setState(() => _apiLayer = ApiHeatLayer.lst),
               ),
               ChoiceChip(
-                label: const Text('Model 2 · anomaly (°C)'),
+                label: Text(
+                  anomalyAvailable
+                      ? 'Model 2 · anomaly (°C)'
+                      : 'Model 2 · anomaly (not available)',
+                ),
                 selected: isAnomaly,
-                onSelected: (_) =>
-                    setState(() => _apiLayer = ApiHeatLayer.anomaly),
+                onSelected: anomalyAvailable
+                    ? (_) => setState(() => _apiLayer = ApiHeatLayer.anomaly)
+                    : null,
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
           UrbanHeatMap(
-            key: ValueKey('${_formatApiDate(week)}-${_apiLayer.name}'),
+            key: ValueKey(
+              '${_formatApiDate(week)}-${isAnomaly ? 'anomaly' : 'lst'}',
+            ),
             observations: observations,
             heatSurfaceSamples: heatSurfaceSamples,
             height: mapHeight,
@@ -389,10 +408,7 @@ class _HeatmapPageState extends State<HeatmapPage> {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.xs),
-                      _observationDetail(
-                        'Target week',
-                        _formatApiDate(week),
-                      ),
+                      _observationDetail('Target week', _formatApiDate(week)),
                       _observationDetail(
                         'Model 1 LST',
                         apiPoint.predictedLstC?.toStringAsFixed(2) ??
@@ -405,7 +421,8 @@ class _HeatmapPageState extends State<HeatmapPage> {
                       ),
                       _observationDetail(
                         'Historical observed LST',
-                        apiPoint.observedLstC?.toStringAsFixed(2) ?? 'Not available',
+                        apiPoint.observedLstC?.toStringAsFixed(2) ??
+                            'Not available',
                       ),
                       _observationDetail(
                         'Coordinates',
@@ -453,10 +470,7 @@ class _HeatmapPageState extends State<HeatmapPage> {
             date: week,
             latitude: point.latitude,
             longitude: point.longitude,
-            lst: (anomaly
-                    ? point.predictedAnomalyC
-                    : point.predictedLstC) ??
-                0,
+            lst: (anomaly ? point.predictedAnomalyC : point.predictedLstC) ?? 0,
           ),
         )
         .toList();
@@ -684,7 +698,6 @@ class _HeatmapPageState extends State<HeatmapPage> {
   }
 }
 
-
 class _SpatialAnomalyExplainerCard extends StatelessWidget {
   const _SpatialAnomalyExplainerCard();
 
@@ -731,9 +744,7 @@ class _SpatialAnomalyExplainerCard extends StatelessWidget {
             Text(
               'Spatial anomaly shows how much the predicted surface temperature '
               'at a grid point differs from the city\'s weekly average.',
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.primary,
-              ),
+              style: AppTextStyles.caption.copyWith(color: AppColors.primary),
             ),
             const SizedBox(height: AppSpacing.xs),
             _anomalyBullet(
@@ -781,9 +792,7 @@ class _SpatialAnomalyExplainerCard extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.primary,
-              ),
+              style: AppTextStyles.caption.copyWith(color: AppColors.primary),
             ),
           ),
         ],

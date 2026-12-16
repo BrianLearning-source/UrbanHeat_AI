@@ -47,9 +47,10 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
   @override
   void initState() {
     super.initState();
-    _profileStream = widget.profileRepository?.watchProfile() ??
-    Stream<UserProfile?>.value(null);
-    
+    _profileStream =
+        widget.profileRepository?.watchProfile() ??
+        Stream<UserProfile?>.value(null);
+
     if (widget.apiRepository != null) {
       _apiFuture = _loadApiPrediction();
     }
@@ -74,15 +75,25 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
       throw StateError('Selected week must be a Monday.');
     }
     final selectedWeek = week;
-    if (weeks.isNotEmpty && !weeks.any((item) =>
-        item.year == selectedWeek.year &&
-        item.month == selectedWeek.month &&
-        item.day == selectedWeek.day)) {
-      throw StateError('Selected Monday $selectedWeek is not in the available shared weeks.');
+    if (weeks.isNotEmpty &&
+        !weeks.any(
+          (item) =>
+              item.year == selectedWeek.year &&
+              item.month == selectedWeek.month &&
+              item.day == selectedWeek.day,
+        )) {
+      throw StateError(
+        'Selected Monday $selectedWeek is not in the available shared weeks.',
+      );
     }
-    final prediction = await repository.predict(pointId: pointId, weekStart: week);
+    final prediction = await repository.predict(
+      pointId: pointId,
+      weekStart: week,
+    );
     if (prediction.pointId != pointId) {
-      throw StateError('Backend returned point ${prediction.pointId}, expected $pointId.');
+      throw StateError(
+        'Backend returned point ${prediction.pointId}, expected $pointId.',
+      );
     }
     return prediction;
   }
@@ -247,9 +258,11 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
                               ],
                               height: 280,
                               showHeatSurface: false,
-                              infoMessage: 'The marker is the real grid used '
+                              infoMessage:
+                                  'The marker is the real grid used '
                                   'for inference; no SHAP spatial map is available.',
-                              emptyMessage: 'No coordinate was returned for '
+                              emptyMessage:
+                                  'No coordinate was returned for '
                                   'point ID ${widget.gridId}.',
                             ),
                             const SizedBox(height: AppSpacing.lg),
@@ -270,10 +283,14 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
                                   : Column(
                                       children: [
                                         for (final feature
-                                            in _visibleModelInputs(features)) ...[
+                                            in _visibleModelInputs(
+                                              features,
+                                            )) ...[
                                           _liveFeatureRow(
                                             feature,
-                                            prediction.model1.featureValues[feature],
+                                            prediction
+                                                .model1
+                                                .featureValues[feature],
                                           ),
                                           const SizedBox(height: AppSpacing.xs),
                                         ],
@@ -294,6 +311,11 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
                               label: 'Explore Mitigation Insights →',
                               onPressed: () => context.go(
                                 '/hotspots/area/${widget.gridId}/mitigation',
+                                extra: {
+                                  'week':
+                                      prediction.weekStart ??
+                                      widget.selectedWeek,
+                                },
                               ),
                             ),
                           ],
@@ -323,16 +345,14 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
   ];
 
   Widget _liveFeatureRow(String feature, double? value) => Row(
-        children: [
-          Expanded(
-            child: Text(feature, style: AppTextStyles.body),
-          ),
-          Text(
-            value?.toStringAsFixed(6) ?? 'Not available',
-            style: AppTextStyles.tabular(fontWeight: FontWeight.w600),
-          ),
-        ],
-      );
+    children: [
+      Expanded(child: Text(feature, style: AppTextStyles.body)),
+      Text(
+        value?.toStringAsFixed(6) ?? 'Not available',
+        style: AppTextStyles.tabular(fontWeight: FontWeight.w600),
+      ),
+    ],
+  );
 
   Widget _buildHeader(BuildContext context) {
     return Column(
@@ -383,24 +403,27 @@ class _FeatureImportanceUnavailableCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => InfoCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Feature importance unavailable', style: AppTextStyles.sectionTitle),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'The backend response contains input feature names and values only. '
-              'It does not return verified feature importance, SHAP values, or causal explanations.',
-              style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Educational content: general heat-risk explanations below are not an explanation of this prediction.',
-              style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
-            ),
-          ],
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Feature importance unavailable',
+          style: AppTextStyles.sectionTitle,
         ),
-      );
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'The backend response contains input feature names and values only. '
+          'It does not return verified feature importance, SHAP values, or causal explanations.',
+          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          'Educational content: general heat-risk explanations below are not an explanation of this prediction.',
+          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+        ),
+      ],
+    ),
+  );
 }
 
 class _LiveFactorSummaryCard extends StatelessWidget {

@@ -53,9 +53,18 @@ class _MitigationPageState extends State<MitigationPage> {
     if (_exportingPdf) return;
     setState(() => _exportingPdf = true);
     try {
+      var mitigations = _mitigations;
+      final pending = _mitigationsFuture;
+      if (mitigations.isEmpty && pending != null) {
+        try {
+          mitigations = await pending;
+        } catch (_) {
+          mitigations = const [];
+        }
+      }
       final savedTarget = await _pdfService.exportAndDownload(
         prediction: prediction,
-        mitigations: _mitigations,
+        mitigations: mitigations,
         mitigationLoadFailed: _failed,
       );
       if (!mounted) return;
@@ -64,15 +73,15 @@ class _MitigationPageState extends State<MitigationPage> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('PDF export failed: $error')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('PDF export failed: $error')));
     } finally {
       if (mounted) {
         setState(() => _exportingPdf = false);
       }
     }
   }
+
   Future<_LiveMitigationData>? _liveFuture;
   Future<List<Mitigation>>? _mitigationsFuture;
 
@@ -80,25 +89,49 @@ class _MitigationPageState extends State<MitigationPage> {
   void initState() {
     super.initState();
 
-      _profileStream =
-      widget.profileRepository?.watchProfile() ??
-      Stream<UserProfile?>.value(null);
-      
+    _profileStream =
+        widget.profileRepository?.watchProfile() ??
+        Stream<UserProfile?>.value(null);
+
     if (widget.apiRepository != null) {
       _liveFuture = _loadLive();
-      _mitigationsFuture = widget.apiRepository!
-          .getMitigations(widget.gridId)
-          .then((result) => result.data ?? const <Mitigation>[]);
+      _mitigationsFuture = _loadLiveMitigations();
     } else {
       _loadMitigations();
     }
+  }
+
+  Future<List<Mitigation>> _loadLiveMitigations() async {
+    final repository = widget.apiRepository!;
+    final pointId = int.tryParse(widget.gridId);
+    if (pointId == null) return const <Mitigation>[];
+    try {
+      final weeks = await repository.availableWeeks();
+      final sorted = [...weeks]..sort();
+      final week = widget.selectedWeek ?? (sorted.isEmpty ? null : sorted.last);
+      if (week != null) {
+        final result = await repository.mitigations(
+          pointId: pointId,
+          week: week,
+        );
+        if (result.data != null && result.data!.isNotEmpty) {
+          return result.data!;
+        }
+      }
+    } catch (_) {
+      // Fall through to the general options below.
+    }
+    final fallback = await repository.getMitigations(widget.gridId);
+    return fallback.data ?? const <Mitigation>[];
   }
 
   Future<_LiveMitigationData> _loadLive() async {
     final repository = widget.apiRepository!;
     final pointId = int.tryParse(widget.gridId);
     if (pointId == null) {
-      throw StateError('Grid ${widget.gridId} cannot be resolved to a point ID.');
+      throw StateError(
+        'Grid ${widget.gridId} cannot be resolved to a point ID.',
+      );
     }
     final weeks = await repository.availableWeeks();
     var week = widget.selectedWeek;
@@ -113,11 +146,16 @@ class _MitigationPageState extends State<MitigationPage> {
       throw StateError('Selected week must be a Monday.');
     }
     final selectedWeek = week;
-    if (weeks.isNotEmpty && !weeks.any((item) =>
-        item.year == selectedWeek.year &&
-        item.month == selectedWeek.month &&
-        item.day == selectedWeek.day)) {
-      throw StateError('Selected Monday $selectedWeek is not in the available shared weeks.');
+    if (weeks.isNotEmpty &&
+        !weeks.any(
+          (item) =>
+              item.year == selectedWeek.year &&
+              item.month == selectedWeek.month &&
+              item.day == selectedWeek.day,
+        )) {
+      throw StateError(
+        'Selected Monday $selectedWeek is not in the available shared weeks.',
+      );
     }
     final prediction = await repository.predict(
       pointId: pointId,
@@ -263,7 +301,7 @@ class _MitigationPageState extends State<MitigationPage> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              'General Planning Options',
+                              'Suggested Mitigation Options',
                               style: AppTextStyles.sectionTitle,
                             ),
                             const SizedBox(height: AppSpacing.xs),
@@ -316,7 +354,8 @@ class _MitigationPageState extends State<MitigationPage> {
                                     ),
                                     label: '#',
                                     title: 'Grid #${widget.gridId}',
-                                    description: 'Model 1 predicted LST: '
+                                    description:
+                                        'Model 1 predicted LST: '
                                         '${prediction.model1.valueC?.toStringAsFixed(2) ?? 'N/A'} °C',
                                     color: AppColors.accent,
                                     value: prediction.model1.valueC,
@@ -325,9 +364,11 @@ class _MitigationPageState extends State<MitigationPage> {
                               height: 280,
                               showHeatSurface: false,
                               colorScaleLabel: 'Model 1 predicted LST (°C)',
-                              infoMessage: 'The marker is the real grid '
+                              infoMessage:
+                                  'The marker is the real grid '
                                   'associated with these recommendations.',
-                              emptyMessage: 'No coordinate was returned for '
+                              emptyMessage:
+                                  'No coordinate was returned for '
                                   'grid ${widget.gridId}.',
                             ),
                             const SizedBox(height: AppSpacing.md),

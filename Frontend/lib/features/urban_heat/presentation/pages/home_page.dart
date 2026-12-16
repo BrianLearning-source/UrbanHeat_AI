@@ -69,7 +69,9 @@ class _HomePageState extends State<HomePage> {
       for (var i = weeks.length - 2; i >= 0; i--) {
         final candidateWeek = weeks[i];
         final candidateHeatmap = await repository.heatmap(week: candidateWeek);
-        final candidateValues = validPredictedLstValues(candidateHeatmap.points);
+        final candidateValues = validPredictedLstValues(
+          candidateHeatmap.points,
+        );
         if (candidateValues.isNotEmpty) {
           selectedWeek = candidateWeek;
           selectedHeatmap = candidateHeatmap;
@@ -143,6 +145,11 @@ class _HomePageState extends State<HomePage> {
                     if (widget.heatIntensityRepository != null)
                       _SurfaceHeatIntensityCard(
                         repository: widget.heatIntensityRepository!,
+                      ),
+                    const SizedBox(height: AppSpacing.lg),
+                    if (widget.apiRepository != null)
+                      _DistrictPredictionCard(
+                        repository: widget.apiRepository!,
                       ),
                     const SizedBox(height: AppSpacing.lg),
                     _LatestObservationCard(
@@ -1267,6 +1274,172 @@ class _QuickActionTile extends StatelessWidget {
             Icons.chevron_right_rounded,
             color: AppColors.textSecondary,
             size: AppSpacing.lg,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DistrictPredictionCard extends StatefulWidget {
+  const _DistrictPredictionCard({required this.repository});
+
+  final UrbanHeatApiRepository repository;
+
+  @override
+  State<_DistrictPredictionCard> createState() =>
+      _DistrictPredictionCardState();
+}
+
+class _DistrictPredictionCardState extends State<_DistrictPredictionCard> {
+  late Future<ApiWeeklyLstData> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.repository.weeklyLst();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DistrictPredictionCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository) {
+      _future = widget.repository.weeklyLst();
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _future = widget.repository.weeklyLst();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InfoCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'WEEKLY LST PREDICTION BY DISTRICT',
+            style: AppTextStyles.caption.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.primary,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          FutureBuilder<ApiWeeklyLstData>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting &&
+                  !snapshot.hasData) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                );
+              }
+              if (snapshot.hasError || !snapshot.hasData) {
+                return _buildMessage('Unable to load district predictions.');
+              }
+              final data = snapshot.data!;
+              if (data.districts.isEmpty) {
+                return _buildMessage(
+                  data.week == null
+                      ? 'No district prediction is available yet.'
+                      : 'No district prediction is available for '
+                            '${_formatDate(data.week!)}.',
+                );
+              }
+              return _buildContent(data);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMessage(String message) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          message,
+          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        TextButton.icon(
+          onPressed: _retry,
+          icon: const Icon(Icons.refresh_rounded),
+          label: const Text('Retry'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildContent(ApiWeeklyLstData data) {
+    final weekLabel = data.week == null
+        ? 'week not reported'
+        : _formatDate(data.week!);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Week of $weekLabel',
+          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        for (var index = 0; index < data.districts.length; index++) ...[
+          if (index > 0) const Divider(height: 1, color: AppColors.border),
+          _DistrictPredictionRow(district: data.districts[index]),
+        ],
+      ],
+    );
+  }
+}
+
+class _DistrictPredictionRow extends StatelessWidget {
+  const _DistrictPredictionRow({required this.district});
+
+  final ApiWeeklyLstDistrict district;
+
+  @override
+  Widget build(BuildContext context) {
+    final points = district.nPoints;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  district.kecamatan,
+                  style: AppTextStyles.body.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (points != null)
+                  Text(
+                    '$points grid points',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Text(
+            district.predictedLstC == null
+                ? 'N/A'
+                : '${district.predictedLstC!.toStringAsFixed(2)} °C',
+            style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700),
           ),
         ],
       ),
