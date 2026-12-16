@@ -1,7 +1,8 @@
 Map<String, dynamic> _asMap(Object? value) =>
     value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
 
-List<Object?> _asList(Object? value) => value is List ? value : const <Object?>[];
+List<Object?> _asList(Object? value) =>
+    value is List ? value : const <Object?>[];
 
 DateTime? _asDate(Object? value) {
   if (value == null) return null;
@@ -9,13 +10,11 @@ DateTime? _asDate(Object? value) {
   return DateTime.tryParse(text.length >= 10 ? text.substring(0, 10) : text);
 }
 
-double? _asDouble(Object? value) => value is num
-    ? value.toDouble()
-    : double.tryParse(value?.toString() ?? '');
+double? _asDouble(Object? value) =>
+    value is num ? value.toDouble() : double.tryParse(value?.toString() ?? '');
 
-int? _asInt(Object? value) => value is int
-    ? value
-    : int.tryParse(value?.toString() ?? '');
+int? _asInt(Object? value) =>
+    value is int ? value : int.tryParse(value?.toString() ?? '');
 
 String _asString(Object? value, [String fallback = '']) =>
     value == null ? fallback : value.toString();
@@ -32,10 +31,10 @@ class ApiGridPoint {
   final double longitude;
 
   factory ApiGridPoint.fromJson(Map<String, dynamic> json) => ApiGridPoint(
-        pointId: _asInt(json['point_id']) ?? 0,
-        latitude: _asDouble(json['latitude']) ?? 0,
-        longitude: _asDouble(json['longitude']) ?? 0,
-      );
+    pointId: _asInt(json['point_id']) ?? 0,
+    latitude: _asDouble(json['latitude']) ?? 0,
+    longitude: _asDouble(json['longitude']) ?? 0,
+  );
 }
 
 class ApiHeatmapPoint {
@@ -59,7 +58,8 @@ class ApiHeatmapPoint {
   final String anomalyStatus;
   final double? observedLstC;
 
-  factory ApiHeatmapPoint.fromJson(Map<String, dynamic> json) => ApiHeatmapPoint(
+  factory ApiHeatmapPoint.fromJson(Map<String, dynamic> json) =>
+      ApiHeatmapPoint(
         pointId: _asInt(json['point_id']) ?? 0,
         latitude: _asDouble(json['latitude']) ?? 0,
         longitude: _asDouble(json['longitude']) ?? 0,
@@ -86,7 +86,8 @@ class ApiHeatmapLayer {
   final int missingPoints;
   final List<String> notes;
 
-  factory ApiHeatmapLayer.fromJson(Map<String, dynamic> json) => ApiHeatmapLayer(
+  factory ApiHeatmapLayer.fromJson(Map<String, dynamic> json) =>
+      ApiHeatmapLayer(
         sourceTable: _asString(json['source_table']),
         availablePoints: _asInt(json['available_points']) ?? 0,
         missingPoints: _asInt(json['missing_points']) ?? 0,
@@ -121,11 +122,16 @@ class ApiHeatmapData {
     });
     return ApiHeatmapData(
       week: _asDate(json['week']),
-      requestedModels: _asList(json['requested_models']).map(_asString).toList(),
+      requestedModels: _asList(json['requested_models'])
+          .map(_asString)
+          .toList(),
       gridPoints: _asInt(json['grid_points']) ?? 0,
       points: _asList(json['points'])
           .whereType<Map>()
-          .map((point) => ApiHeatmapPoint.fromJson(Map<String, dynamic>.from(point)))
+          .map(
+            (point) =>
+                ApiHeatmapPoint.fromJson(Map<String, dynamic>.from(point)),
+          )
           .toList(),
       layers: layers,
       warnings: _asList(json['warnings']).map(_asString).toList(),
@@ -154,7 +160,8 @@ class ApiHotspotPoint {
   final String relationToCityMean;
   final String sourceTable;
 
-  factory ApiHotspotPoint.fromJson(Map<String, dynamic> json) => ApiHotspotPoint(
+  factory ApiHotspotPoint.fromJson(Map<String, dynamic> json) =>
+      ApiHotspotPoint(
         rank: _asInt(json['rank']) ?? 0,
         pointId: _asInt(json['point_id']) ?? 0,
         latitude: _asDouble(json['latitude']) ?? 0,
@@ -185,11 +192,15 @@ class ApiHotspotsData {
   final double? cityMeanLstC;
   final List<String> warnings;
 
-  factory ApiHotspotsData.fromJson(Map<String, dynamic> json) => ApiHotspotsData(
+  factory ApiHotspotsData.fromJson(Map<String, dynamic> json) =>
+      ApiHotspotsData(
         week: _asDate(json['week']),
         points: _asList(json['points'])
             .whereType<Map>()
-            .map((point) => ApiHotspotPoint.fromJson(Map<String, dynamic>.from(point)))
+            .map(
+              (point) =>
+                  ApiHotspotPoint.fromJson(Map<String, dynamic>.from(point)),
+            )
             .toList(),
         model: _asList(json['model']).map(_asString).toList(),
         gridPoints: _asInt(json['grid_points']) ?? 0,
@@ -268,15 +279,15 @@ class ApiPrediction {
   final bool predictionPersisted;
 
   factory ApiPrediction.fromJson(Map<String, dynamic> json) => ApiPrediction(
-        pointId: _asInt(json['point_id']) ?? 0,
-        weekStart: _asDate(json['week_start']),
-        latitude: _asDouble(json['latitude']),
-        longitude: _asDouble(json['longitude']),
-        model1: ApiModelOutput.fromJson(_asMap(json['model1'])),
-        model2: ApiModelOutput.fromJson(_asMap(json['model2'])),
-        warnings: _asList(json['warnings']).map(_asString).toList(),
-        predictionPersisted: json['prediction_persisted'] == true,
-      );
+    pointId: _asInt(json['point_id']) ?? 0,
+    weekStart: _asDate(json['week_start']),
+    latitude: _asDouble(json['latitude']),
+    longitude: _asDouble(json['longitude']),
+    model1: ApiModelOutput.fromJson(_asMap(json['model1'])),
+    model2: ApiModelOutput.fromJson(_asMap(json['model2'])),
+    warnings: _asList(json['warnings']).map(_asString).toList(),
+    predictionPersisted: json['prediction_persisted'] == true,
+  );
 }
 
 class ApiObservation {
@@ -301,13 +312,73 @@ class ApiObservation {
   final String sourceTable;
 
   factory ApiObservation.fromJson(Map<String, dynamic> json) => ApiObservation(
-        date: _asDate(json['date']),
-        pointId: _asInt(json['point_id']),
-        latitude: _asDouble(json['latitude']),
-        longitude: _asDouble(json['longitude']),
-        valueC: _asDouble(json['value_c']),
-        valueColumn: json['value_column']?.toString(),
-        source: json['source']?.toString(),
-        sourceTable: _asString(json['source_table']),
+    date: _asDate(json['date']),
+    pointId: _asInt(json['point_id']),
+    latitude: _asDouble(json['latitude']),
+    longitude: _asDouble(json['longitude']),
+    valueC: _asDouble(json['value_c']),
+    valueColumn: json['value_column']?.toString(),
+    source: json['source']?.toString(),
+    sourceTable: _asString(json['source_table']),
+  );
+}
+
+class ApiWeeklyLstDistrict {
+  const ApiWeeklyLstDistrict({
+    required this.kecamatan,
+    this.weekStart,
+    this.nPoints,
+    this.predictedLstC,
+    this.modelVersion,
+  });
+
+  final String kecamatan;
+  final DateTime? weekStart;
+  final int? nPoints;
+  final double? predictedLstC;
+  final String? modelVersion;
+
+  factory ApiWeeklyLstDistrict.fromJson(Map<String, dynamic> json) =>
+      ApiWeeklyLstDistrict(
+        kecamatan: _asString(json['kecamatan']),
+        weekStart: _asDate(json['week_start']),
+        nPoints: _asInt(json['n_points']),
+        predictedLstC: _asDouble(json['predicted_lst_c']),
+        modelVersion: json['model_version']?.toString(),
+      );
+}
+
+class ApiWeeklyLstData {
+  const ApiWeeklyLstData({
+    this.week,
+    this.districts = const [],
+    this.availableWeeks = const [],
+    this.modelVersions = const [],
+    this.warnings = const [],
+  });
+
+  final DateTime? week;
+  final List<ApiWeeklyLstDistrict> districts;
+  final List<DateTime> availableWeeks;
+  final List<String> modelVersions;
+  final List<String> warnings;
+
+  factory ApiWeeklyLstData.fromJson(Map<String, dynamic> json) =>
+      ApiWeeklyLstData(
+        week: _asDate(json['week']),
+        districts: _asList(json['districts'])
+            .whereType<Map>()
+            .map(
+              (item) => ApiWeeklyLstDistrict.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList(),
+        availableWeeks: _asList(json['available_weeks'])
+            .map(_asDate)
+            .whereType<DateTime>()
+            .toList(),
+        modelVersions: _asList(json['model_versions']).map(_asString).toList(),
+        warnings: _asList(json['warnings']).map(_asString).toList(),
       );
 }

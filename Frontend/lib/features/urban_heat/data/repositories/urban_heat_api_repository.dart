@@ -32,9 +32,9 @@ class UrbanHeatApiService {
 
   Future<Map<String, dynamic>> get(String path) async {
     try {
-      final response = await _client.get(_uriBuilder(path)).timeout(
-            const Duration(seconds: 20),
-          );
+      final response = await _client
+          .get(_uriBuilder(path))
+          .timeout(const Duration(seconds: 20));
       return _decode(response);
     } on TimeoutException {
       throw const ApiException(
@@ -87,7 +87,9 @@ class UrbanHeatApiService {
         return decoded['detail'] as String;
       }
       if (decoded is Map && decoded['detail'] is List) {
-        return (decoded['detail'] as List).map((item) => item.toString()).join('; ');
+        return (decoded['detail'] as List)
+            .map((item) => item.toString())
+            .join('; ');
       }
     } catch (_) {
       return body.isEmpty ? 'API request failed.' : body;
@@ -97,11 +99,13 @@ class UrbanHeatApiService {
 }
 
 class UrbanHeatApiRepository implements UrbanHeatRepository {
-  UrbanHeatApiRepository({http.Client? client, Uri Function(String path)? uriBuilder})
-      : _service = UrbanHeatApiService(
-          client ?? http.Client(),
-          uriBuilder ?? ApiConfig.uri,
-        );
+  UrbanHeatApiRepository({
+    http.Client? client,
+    Uri Function(String path)? uriBuilder,
+  }) : _service = UrbanHeatApiService(
+         client ?? http.Client(),
+         uriBuilder ?? ApiConfig.uri,
+       );
 
   final UrbanHeatApiService _service;
   Future<List<DateTime>>? _availableWeeksFuture;
@@ -115,6 +119,13 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
       '/heatmap?week=${_date(week)}&model=$model',
     );
     return ApiHeatmapData.fromJson(json);
+  }
+
+  Future<ApiWeeklyLstData> weeklyLst({DateTime? week}) async {
+    final json = await _service.get(
+      week == null ? '/weekly-lst' : '/weekly-lst?week=${_date(week)}',
+    );
+    return ApiWeeklyLstData.fromJson(json);
   }
 
   Future<ApiPrediction> predict({
@@ -138,10 +149,10 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
     required int pointId,
     required DateTime weekStart,
   }) async {
-    final json = await _service.post(
-      '/predict',
-      {'point_id': pointId, 'week_start': _date(weekStart)},
-    );
+    final json = await _service.post('/predict', {
+      'point_id': pointId,
+      'week_start': _date(weekStart),
+    });
     return ApiPrediction.fromJson(json);
   }
 
@@ -175,11 +186,15 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
       final json = await _service.get('/weeks/available?model=both');
       final shared = json['shared_weeks'];
       if (shared is List && shared.isNotEmpty) {
-        final weeks = shared
-            .map((value) => DateTime.tryParse(value.toString().substring(0, 10)))
-            .whereType<DateTime>()
-            .toList()
-          ..sort();
+        final weeks =
+            shared
+                .map(
+                  (value) =>
+                      DateTime.tryParse(value.toString().substring(0, 10)),
+                )
+                .whereType<DateTime>()
+                .toList()
+              ..sort();
         return weeks;
       }
       final weeks = json['weeks'];
@@ -189,7 +204,9 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
             .whereType<DateTime>()
             .toSet();
         final model2 = (weeks['model2'] as List? ?? const [])
-            .map((row) => DateTime.tryParse(row['week_start']?.toString() ?? ''))
+            .map(
+              (row) => DateTime.tryParse(row['week_start']?.toString() ?? ''),
+            )
             .whereType<DateTime>()
             .toSet();
         return model1.intersection(model2).toList()..sort();
@@ -230,8 +247,8 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
                   tag: point.relationToCityMean == 'above_city_mean'
                       ? 'Above city mean LST'
                       : point.relationToCityMean == 'below_city_mean'
-                          ? 'Below city mean LST'
-                          : 'LST rank ${point.rank}',
+                      ? 'Below city mean LST'
+                      : 'LST rank ${point.rank}',
                   temp: point.predictedLstC,
                   status: 'Model 1 predicted LST',
                   riskLevel: point.relationToCityMean == 'below_city_mean'
@@ -263,8 +280,11 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
       ..sort((a, b) => (b.predictedLstC ?? 0).compareTo(a.predictedLstC ?? 0));
     final mean = ranked.isEmpty
         ? 0.0
-        : ranked.fold<double>(0, (sum, item) => sum + (item.predictedLstC ?? 0)) /
-            ranked.length;
+        : ranked.fold<double>(
+                0,
+                (sum, item) => sum + (item.predictedLstC ?? 0),
+              ) /
+              ranked.length;
     return (
       data: ranked.take(5).map((point) {
         final above = (point.predictedLstC ?? 0) >= mean;
@@ -330,6 +350,40 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
     return (data: <ShapDimension>[], failure: null);
   }
 
+  Future<UrbanHeatResult<List<Mitigation>>> mitigations({
+    required int pointId,
+    required DateTime week,
+  }) async {
+    try {
+      final json = await _service.get(
+        '/mitigations?point_id=$pointId&week=${_date(week)}',
+      );
+      final rows = json['mitigations'];
+      if (rows is! List) {
+        return (data: const <Mitigation>[], failure: null);
+      }
+      return (
+        data: rows.whereType<Map>().map((row) {
+          final map = Map<String, dynamic>.from(row);
+          return Mitigation(
+            category: map['category']?.toString() ?? '',
+            title: map['title']?.toString() ?? '',
+            target: map['target']?.toString() ?? '',
+            impact: map['impact']?.toString() ?? '',
+            description: map['description']?.toString() ?? '',
+            badge: map['badge']?.toString() ?? '',
+            details: map['details']?.toString() ?? '',
+          );
+        }).toList(),
+        failure: null,
+      );
+    } on ApiException {
+      return (data: null, failure: const NetworkFailure());
+    } catch (_) {
+      return (data: null, failure: const UnexpectedFailure());
+    }
+  }
+
   @override
   Future<UrbanHeatResult<List<Mitigation>>> getMitigations(
     String gridId,
@@ -341,7 +395,8 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
           title: 'Increase shaded vegetation',
           target: 'Selected area',
           impact: 'Not quantified',
-          description: 'General planning option; no measured relief is claimed.',
+          description:
+              'General planning option; no measured relief is claimed.',
           badge: 'General recommendation',
           details: 'Applies to hot areas identified by Model 1 LST.',
         ),
@@ -350,7 +405,8 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
           title: 'Use reflective or cool roofing',
           target: 'Selected area',
           impact: 'Not quantified',
-          description: 'General planning option; no measured relief is claimed.',
+          description:
+              'General planning option; no measured relief is claimed.',
           badge: 'General recommendation',
           details: 'Applies to built-up areas with elevated LST.',
         ),
@@ -359,9 +415,11 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
           title: 'Add shade along walking routes',
           target: 'Selected area',
           impact: 'Not quantified',
-          description: 'General planning option; no measured relief is claimed.',
+          description:
+              'General planning option; no measured relief is claimed.',
           badge: 'General recommendation',
-          details: 'Applies where model anomaly indicates above-city-mean heat.',
+          details:
+              'Applies where model anomaly indicates above-city-mean heat.',
         ),
       ],
       failure: null,

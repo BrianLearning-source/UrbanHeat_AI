@@ -29,9 +29,7 @@ void main() {
       uriBuilder: (path) => Uri.parse('http://test$path'),
     );
 
-    final data = await repository.heatmap(
-      week: DateTime.utc(2026, 5, 4),
-    );
+    final data = await repository.heatmap(week: DateTime.utc(2026, 5, 4));
 
     expect(data.gridPoints, 1);
     expect(data.points.single.pointId, 12);
@@ -39,6 +37,39 @@ void main() {
     expect(data.points.single.predictedAnomalyC, -1.1785);
     expect(data.layers['model1']?.sourceTable, contains('model1'));
     expect(data.warnings, ['Hindcast only.']);
+  });
+
+  test('weeklyLst parses district predictions and available weeks', () async {
+    final client = MockClient((request) async {
+      expect(request.url.path, '/weekly-lst');
+      expect(request.url.queryParameters, isEmpty);
+      return http.Response(
+        '{"week":"2026-12-21","source_table":"weekly_lst_prediction",'
+        '"districts":[{"kecamatan":"Blimbing","week_start":"2026-12-21",'
+        '"n_points":16,"predicted_lst_c":28.881,"model_version":"v2"},'
+        '{"kecamatan":"Klojen","week_start":"2026-12-21",'
+        '"n_points":7,"predicted_lst_c":29.828,"model_version":"v2"}],'
+        '"available_weeks":["2026-12-14","2026-12-21"],'
+        '"model_versions":["v2"],"warnings":[]}',
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    final repository = UrbanHeatApiRepository(
+      client: client,
+      uriBuilder: (path) => Uri.parse('http://test$path'),
+    );
+
+    final data = await repository.weeklyLst();
+
+    expect(data.week, DateTime(2026, 12, 21));
+    expect(data.districts.length, 2);
+    expect(data.districts.first.kecamatan, 'Blimbing');
+    expect(data.districts.first.predictedLstC, 28.881);
+    expect(data.districts.first.nPoints, 16);
+    expect(data.modelVersions, ['v2']);
+    expect(data.availableWeeks.length, 2);
   });
 
   test('predict posts the selected point and Monday week', () async {
@@ -128,10 +159,8 @@ void main() {
       uriBuilder: (path) => Uri.parse('http://test$path'),
     );
     expect(
-      () => repository.predict(
-        pointId: 12,
-        weekStart: DateTime.utc(2026, 5, 4),
-      ),
+      () =>
+          repository.predict(pointId: 12, weekStart: DateTime.utc(2026, 5, 4)),
       throwsA(
         isA<ApiException>().having(
           (error) => error.message,
