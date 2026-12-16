@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:urbanheat_ai/features/urban_heat/data/models/urban_heat_api_models.dart';
 import 'package:urbanheat_ai/features/urban_heat/data/repositories/urban_heat_api_repository.dart';
 import 'package:urbanheat_ai/features/urban_heat/data/services/urban_heat_pdf_report_service.dart';
@@ -57,7 +59,85 @@ void main() {
   test(
     'UrbanHeatPdfReportService includes all available mitigation recommendations and 4 input fields',
     () async {
-      final mitigationsResult = await UrbanHeatApiRepository().getMitigations('1');
+      final client = MockClient((request) async {
+        if (request.url.path == '/weeks/available') {
+          return http.Response(
+            jsonEncode({
+              'requested_model': 'both',
+              'weeks': {},
+              'shared_weeks': ['2026-09-28'],
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/mitigations') {
+          return http.Response(
+            jsonEncode({
+              'point_id': 1,
+              'week_start': '2026-09-28',
+              'model1_status': 'available',
+              'model2_status': 'available',
+              'recommendations': [
+                {
+                  'id': 'greening-low-ndvi',
+                  'category': 'Vegetation & Tree Canopy',
+                  'title': 'Increase shaded vegetation',
+                  'priority': 'high',
+                  'target': 'Selected area',
+                  'impact': 'Not quantified',
+                  'description': 'Rule-based planning option; no measured relief is claimed.',
+                  'badge': 'Data-driven recommendation',
+                  'details': 'Applies to areas with low NDVI.',
+                },
+                {
+                  'id': 'cool-surfaces-builtup',
+                  'category': 'Buildings & Rooftops',
+                  'title': 'Use reflective or cool roofing',
+                  'priority': 'medium',
+                  'target': 'Selected area',
+                  'impact': 'Not quantified',
+                  'description': 'Rule-based planning option; no measured relief is claimed.',
+                  'badge': 'Data-driven recommendation',
+                  'details': 'Applies to built-up areas with elevated LST.',
+                },
+                {
+                  'id': 'ctx-pedestrian-canopies',
+                  'category': 'Shade Canopies & Awnings',
+                  'title': 'Add shade along walking routes',
+                  'priority': 'medium',
+                  'target': 'Selected area',
+                  'impact': 'Not quantified',
+                  'description': 'Contextual prevention option; no measured relief is claimed.',
+                  'badge': 'Contextual prevention',
+                  'details': 'Applies to exposed pedestrian corridors.',
+                  'origin': 'contextual',
+                },
+              ],
+              'dataset_version': {
+                'id': 'v1',
+                'version_code': 'v1',
+                'status': 'active',
+                'grid_count': 116,
+              },
+              'quality': {
+                'week': '2026-09-28',
+                'status': 'complete',
+                'evaluation': {
+                  'status': 'evaluated_holdout',
+                  'period_start': '2026-05-04',
+                  'period_end': '2026-09-28',
+                },
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+      final mitigationsResult = await UrbanHeatApiRepository(
+        client: client,
+        uriBuilder: (path) => Uri.parse('http://localhost$path'),
+      ).getMitigations('1');
       final mitigations = mitigationsResult.data ?? const [];
       expect(mitigations, hasLength(3));
 
@@ -81,7 +161,7 @@ void main() {
       expect(renderedLines, contains('Use reflective or cool roofing'));
       expect(renderedLines, contains('Add shade along walking routes'));
       expect(renderedLines, contains('Grid #1, Kota Malang'));
-      expect(renderedLines, contains('General planning proposal - not yet implemented'));
+      expect(renderedLines, contains('Rule-based planning proposal - not yet implemented'));
       expect(renderedLines, contains('no measured temperature reduction is claimed'));
 
       final bytes = await service.buildReportBytes(

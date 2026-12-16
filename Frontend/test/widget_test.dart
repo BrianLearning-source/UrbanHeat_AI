@@ -60,7 +60,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('City Heatmap'), findsOneWidget);
     expect(
-      find.textContaining('No rows with a valid date, coordinate'),
+      find.textContaining('No recorded observations with a valid date and location'),
       findsOneWidget,
     );
 
@@ -68,7 +68,8 @@ void main() {
     router.go('/heatmap/prediction');
     await tester.pumpAndSettle();
     expect(find.text('Prediction Result'), findsOneWidget);
-    expect(find.text('Model metadata unavailable'), findsOneWidget);
+    expect(find.text('Prediction unavailable'), findsOneWidget);
+    expect(find.text('Model Diagnostics'), findsOneWidget);
 
     // Scroll to and tap "View Detailed Analysis →" -> /hotspots/area/12/factors
     final viewDetailedFinder = find.text('View Detailed Analysis →');
@@ -85,18 +86,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(exploreMitigationFinder);
     await tester.pumpAndSettle();
-    expect(find.text('Suggested Mitigation\nMeasures'), findsOneWidget);
-
-    // PDF export is not implemented and remains clearly unavailable.
-    final exportPdfFinder = find.text('PDF export unavailable');
-    await tester.ensureVisible(exportPdfFinder);
-    await tester.pumpAndSettle();
-    await tester.tap(exportPdfFinder);
-    await tester.pump();
-    expect(
-      find.text('PDF export is not implemented in this app.'),
-      findsOneWidget,
-    );
+    expect(find.text('Heat Mitigation &\nProtection'), findsOneWidget);
 
     // Continue the smoke flow directly to the heatmap route.
     router.go('/heatmap');

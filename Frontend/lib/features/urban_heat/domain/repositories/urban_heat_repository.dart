@@ -21,5 +21,8 @@ abstract interface class UrbanHeatRepository {
 
   Future<UrbanHeatResult<List<ShapDimension>>> getShapDimensions(String gridId);
 
-  Future<UrbanHeatResult<List<Mitigation>>> getMitigations(String gridId);
+  Future<UrbanHeatResult<List<Mitigation>>> getMitigations(
+    String gridId, {
+    DateTime? weekStart,
+  });
 }

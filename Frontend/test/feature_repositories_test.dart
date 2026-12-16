@@ -408,6 +408,38 @@ void main() {
   });
 
   group('PlanningRepository', () {
+    test('creates stable UUID-shaped planning IDs', () {
+      final first = PlanningItem.newId();
+      final second = PlanningItem.newId();
+      final uuidV4 = RegExp(
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-'
+        r'[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+      );
+
+      expect(uuidV4.hasMatch(first), isTrue);
+      expect(uuidV4.hasMatch(second), isTrue);
+      expect(first, isNot(second));
+    });
+
+    test('write payload permits database-generated IDs', () {
+      final now = DateTime.utc(2026, 1, 1);
+      final item = PlanningItem(
+        id: '',
+        userId: 'untrusted-ui-user',
+        title: 'Database-generated ID',
+        description: '',
+        scheduledAt: now.add(const Duration(days: 1)),
+        status: PlanningStatus.upcoming,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final payload = planningWritePayload(item, 'account-a');
+
+      expect(payload.containsKey('id'), isFalse);
+      expect(payload['user_id'], 'account-a');
+    });
+
     test('keeps planning caches separate for authenticated accounts', () async {
       SharedPreferences.setMockInitialValues({
         'urbanheat_plannings_account-a': '[${_planningJson('a-1', 'A')}]',
@@ -566,7 +598,7 @@ void main() {
       expect(preferences.getString('urbanheat_plannings_account-a'), '[]');
     });
 
-    test('empty remote results preserve pending local upserts', () async {
+    test('pending local upserts synchronize before loading', () async {
       SharedPreferences.setMockInitialValues({
         'urbanheat_plannings_account-a':
             '[${_planningJson('local-1', 'Offline planning')}]',
@@ -584,11 +616,11 @@ void main() {
       expect(plannings.single.title, 'Offline planning');
       expect(
         preferences.getString('urbanheat_plannings_pending_account-a'),
-        '{"local-1":"upsert"}',
+        isNull,
       );
     });
 
-    test('empty remote results hide pending local deletes', () async {
+    test('pending local deletes synchronize before loading', () async {
       SharedPreferences.setMockInitialValues({
         'urbanheat_plannings_account-a':
             '[${_planningJson('local-1', 'Deleted planning')}]',
@@ -603,9 +635,130 @@ void main() {
       expect(await repository.loadPlannings(), isEmpty);
       expect(
         preferences.getString('urbanheat_plannings_pending_account-a'),
-        '{"local-1":"delete"}',
+        isNull,
       );
     });
+
+    test(
+      'failed pending upsert remains persisted for a later retry',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'urbanheat_plannings_account-a':
+              '[${_planningJson('local-1', 'Offline planning')}]',
+          'urbanheat_plannings_pending_account-a':
+              '{"local-1":{"operation":"upsert","updated_at":"2026-01-01T00:00:00Z"}}',
+        });
+        final preferences = await SharedPreferences.getInstance();
+        final remote = FakePlanningRemoteStore(
+          userId: 'account-a',
+          failWrites: true,
+        );
+        final firstRepository = PlanningRepository(
+          preferences: preferences,
+          remoteStore: remote,
+        );
+
+        final failed = await firstRepository.synchronizePending();
+        expect(failed.status, PlanningSyncStatus.partialFailure);
+        expect(
+          preferences.getString('urbanheat_plannings_pending_account-a'),
+          isNotNull,
+        );
+
+        remote.failWrites = false;
+        final restartedRepository = PlanningRepository(
+          preferences: preferences,
+          remoteStore: remote,
+        );
+        final synced = await restartedRepository.synchronizePending();
+
+        expect(synced.status, PlanningSyncStatus.synced);
+        expect(
+          preferences.getString('urbanheat_plannings_pending_account-a'),
+          isNull,
+        );
+        expect(remote.rows.single['id'], 'local-1');
+        expect(remote.rows.single['title'], 'Offline planning');
+      },
+    );
+
+    test(
+      'pending synchronization preserves newer remote data',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'urbanheat_plannings_account-a':
+              '[${_planningJson('local-1', 'Stale local title')}]',
+          'urbanheat_plannings_pending_account-a':
+              '{"local-1":{"operation":"upsert","updated_at":"2026-01-01T00:00:00Z"}}',
+        });
+        final preferences = await SharedPreferences.getInstance();
+        final remote = FakePlanningRemoteStore(userId: 'account-a');
+        final remoteRow =
+            jsonDecode(_planningJson('local-1', 'Newer remote title'))
+                as Map<String, dynamic>;
+        remoteRow['updated_at'] = '2026-01-02T00:00:00Z';
+        remote.rows.add(remoteRow);
+        final repository = PlanningRepository(
+          preferences: preferences,
+          remoteStore: remote,
+        );
+
+        final result = await repository.synchronizePending();
+
+        expect(result.status, PlanningSyncStatus.conflict);
+        expect(result.conflictCount, 1);
+        expect(
+          preferences.getString('urbanheat_plannings_pending_account-a'),
+          isNull,
+        );
+        expect(remote.rows.single['title'], 'Newer remote title');
+        expect(
+          (await repository.loadPlannings()).single.title,
+          'Newer remote title',
+        );
+      },
+    );
+
+    test(
+      'failed pending delete remains queued for a later retry',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'urbanheat_plannings_account-a':
+              '[${_planningJson('local-1', 'Deleted planning')}]',
+          'urbanheat_plannings_pending_account-a':
+              '{"local-1":{"operation":"delete","updated_at":"2026-01-02T00:00:00Z"}}',
+        });
+        final preferences = await SharedPreferences.getInstance();
+        final remote = FakePlanningRemoteStore(
+          userId: 'account-a',
+          failWrites: true,
+        );
+        remote.rows.add(
+          jsonDecode(_planningJson('local-1', 'Deleted planning'))
+              as Map<String, dynamic>,
+        );
+        final repository = PlanningRepository(
+          preferences: preferences,
+          remoteStore: remote,
+        );
+
+        final failed = await repository.synchronizePending();
+        expect(failed.status, PlanningSyncStatus.partialFailure);
+        expect(
+          preferences.getString('urbanheat_plannings_pending_account-a'),
+          isNotNull,
+        );
+
+        remote.failWrites = false;
+        final retried = await repository.synchronizePending();
+        expect(retried.status, PlanningSyncStatus.synced);
+        expect(remote.rows, isEmpty);
+        expect(
+          preferences.getString('urbanheat_plannings_pending_account-a'),
+          isNull,
+        );
+      },
+    );
 
     test(
       'remote errors preserve local CRUD fallback without throwing',
@@ -772,7 +925,7 @@ class FakePlanningRemoteStore implements PlanningRemoteStore {
 
   final String? userId;
   bool failFetch;
-  final bool failWrites;
+  bool failWrites;
   final List<Map<String, dynamic>> rows = [];
   final List<String> insertUsers = [];
   final List<String> updateIds = [];
@@ -789,6 +942,20 @@ class FakePlanningRemoteStore implements PlanningRemoteStore {
   Future<List<Map<String, dynamic>>> fetchPlannings(String userId) async {
     if (failFetch) throw Exception('network unavailable');
     return rows.where((row) => row['user_id'] == userId).toList();
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchPlanning(
+    String id,
+    String userId,
+  ) async {
+    if (failFetch) throw Exception('network unavailable');
+    for (final row in rows) {
+      if (row['id'] == id && row['user_id'] == userId) {
+        return Map<String, dynamic>.from(row);
+      }
+    }
+    return null;
   }
 
   @override
@@ -824,11 +991,32 @@ class FakePlanningRemoteStore implements PlanningRemoteStore {
   }
 
   @override
-  Future<void> deletePlanning(String id, String userId) async {
+  Future<Map<String, dynamic>> upsertPlanning(
+    PlanningItem item,
+    String userId,
+  ) async {
+    _failIfNeeded();
+    final row = item.toJson()..['user_id'] = userId;
+    final index = rows.indexWhere(
+      (candidate) =>
+          candidate['id'] == item.id && candidate['user_id'] == userId,
+    );
+    if (index >= 0) {
+      rows[index] = row;
+    } else {
+      rows.add(row);
+    }
+    return row;
+  }
+
+  @override
+  Future<bool> deletePlanning(String id, String userId) async {
     _failIfNeeded();
     deletedIds.add(id);
     deletedUsers.add(userId);
+    final existingCount = rows.length;
     rows.removeWhere((row) => row['id'] == id && row['user_id'] == userId);
+    return rows.length < existingCount;
   }
 
   @override

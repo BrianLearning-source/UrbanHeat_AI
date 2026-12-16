@@ -17,6 +17,16 @@ class WeekAvailability(BaseModel):
     week: _dt.date
     point_count: int
     source: str
+    complete_points: int = 0
+    incomplete_points: int = 0
+    valid_label_points: int = 0
+    invalid_label_points: int = 0
+    is_full_week: bool | None = None
+    label_valid: bool | None = None
+    n_real_days_min: int | None = None
+    evaluation_status: str
+    evaluation_period_start: _dt.date
+    evaluation_period_end: _dt.date
 
 
 class WeeksResponse(BaseModel):
@@ -33,6 +43,48 @@ class HeatmapLayerStatus(BaseModel):
     available_points: int
     missing_points: int
     notes: list[str] = Field(default_factory=list)
+    complete_points: int = 0
+    incomplete_points: int = 0
+    valid_label_points: int = 0
+    invalid_label_points: int = 0
+    is_full_week: bool | None = None
+    label_valid: bool | None = None
+    n_real_days_min: int | None = None
+
+
+class DatasetVersionMetadata(BaseModel):
+    id: str
+    version_code: str
+    status: str
+    grid_count: int
+
+
+class EvaluationMetadata(BaseModel):
+    status: str
+    period_start: _dt.date
+    period_end: _dt.date
+
+
+class PredictionQuality(BaseModel):
+    week: _dt.date
+    is_full_week: bool | None = None
+    label_valid: bool | None = None
+    n_real_days: int | None = None
+    evaluation: EvaluationMetadata
+    status: str
+
+
+class CalibrationMetadata(BaseModel):
+    status: str
+    applied: bool = False
+    raw_value_c: float | None = None
+    calibrated_value_c: float | None = None
+    surface_category: str = "unknown"
+    calibration_version: str
+    provenance: str
+    explanation: str
+    reference_sample_count: int | None = None
+    min_required_samples: int | None = None
 
 
 class HeatmapPoint(BaseModel):
@@ -43,8 +95,13 @@ class HeatmapPoint(BaseModel):
     predicted_anomaly_c: float | None = None
     lst_status: str
     anomaly_status: str
+    lst_calibration_status: str | None = None
+    lst_surface_category: str | None = None
     observed_lst_c: float | None = None
     observed_label: str = "lst_weekly_real: historical observed LST, not a prediction"
+    is_full_week: bool | None = None
+    label_valid: bool | None = None
+    n_real_days: int | None = None
 
 
 class HeatmapResponse(BaseModel):
@@ -56,6 +113,10 @@ class HeatmapResponse(BaseModel):
     points: list[HeatmapPoint]
     layers: dict[str, HeatmapLayerStatus]
     warnings: list[str] = Field(default_factory=list)
+    dataset_version: DatasetVersionMetadata
+    evaluation: EvaluationMetadata
+    quality: PredictionQuality
+    model1_calibration: CalibrationMetadata | None = None
 
 
 class PredictRequest(BaseModel):
@@ -80,6 +141,7 @@ class ModelOutput(BaseModel):
     features: list[str] = Field(default_factory=list)
     feature_values: dict[str, object] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
+    calibration: CalibrationMetadata | None = None
 
 
 class PredictResponse(BaseModel):
@@ -91,6 +153,8 @@ class PredictResponse(BaseModel):
     model2: ModelOutput
     warnings: list[str] = Field(default_factory=list)
     prediction_persisted: bool = False
+    dataset_version: DatasetVersionMetadata
+    quality: PredictionQuality
 
 
 class HotspotPoint(BaseModel):
@@ -114,6 +178,10 @@ class HotspotsResponse(BaseModel):
     city_mean_lst_c: float | None = None
     points: list[HotspotPoint]
     warnings: list[str] = Field(default_factory=list)
+    dataset_version: DatasetVersionMetadata
+    evaluation: EvaluationMetadata
+    quality: PredictionQuality
+    model1_calibration: CalibrationMetadata | None = None
 
 
 class GridPoint(BaseModel):
@@ -141,3 +209,57 @@ class ObservationsResponse(BaseModel):
     truncated: bool
     rows: list[Observation]
     notes: list[str] = Field(default_factory=list)
+
+
+class MitigationEvidence(BaseModel):
+    source: str
+    feature: str | None = None
+    label: str
+    value: float | None = None
+    unit: str | None = None
+    note: str = ""
+
+
+class MitigationRecommendation(BaseModel):
+    id: str
+    category: str
+    title: str
+    priority: str = "medium"
+    target: str
+    impact: str
+    description: str
+    badge: str
+    details: str
+    implementation_steps: list[str] = Field(default_factory=list)
+    reason: str = ""
+    origin: str = "data_driven"
+    planning_eligible: bool = True
+    evidence: list[MitigationEvidence] = Field(default_factory=list)
+    data_status: str = "sufficient"
+
+
+class HeatContextSummary(BaseModel):
+    lst_category: str = "unavailable"
+    anomaly_category: str = "unavailable"
+    lst_c: float | None = None
+    anomaly_c: float | None = None
+    summary: str = ""
+
+
+class MitigationsResponse(BaseModel):
+    point_id: int
+    week_start: _dt.date
+    latitude: float | None = None
+    longitude: float | None = None
+    model1_status: str
+    model2_status: str
+    model1_predicted_lst_c: float | None = None
+    model2_predicted_anomaly_c: float | None = None
+    model1_calibration: CalibrationMetadata | None = None
+    heat_context: HeatContextSummary = Field(default_factory=HeatContextSummary)
+    recommendations: list[MitigationRecommendation] = Field(default_factory=list)
+    missing_inputs: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    dataset_version: DatasetVersionMetadata
+    quality: PredictionQuality

@@ -139,7 +139,7 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
                     GradientButton(
                       label: 'Explore Mitigation Insights →',
                       onPressed: () =>
-                          context.go('/hotspots/area/$gridId/mitigation'),
+                          context.go('/hotspots/area/$gridId/mitigation', extra: {'week': widget.selectedWeek}),
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
@@ -294,6 +294,7 @@ class _ContributingFactorsPageState extends State<ContributingFactorsPage> {
                               label: 'Explore Mitigation Insights →',
                               onPressed: () => context.go(
                                 '/hotspots/area/${widget.gridId}/mitigation',
+                                extra: {'week': prediction.weekStart ?? widget.selectedWeek},
                               ),
                             ),
                           ],

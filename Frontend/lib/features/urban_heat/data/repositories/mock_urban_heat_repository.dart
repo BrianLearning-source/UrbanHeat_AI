@@ -41,8 +41,9 @@ class MockUrbanHeatRepository implements UrbanHeatRepository {
 
   @override
   Future<UrbanHeatResult<List<Mitigation>>> getMitigations(
-    String gridId,
-  ) async {
+    String gridId, {
+    DateTime? weekStart,
+  }) async {
     return _read(() => MockUrbanHeatData.mitigations);
   }
 

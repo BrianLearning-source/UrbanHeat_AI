@@ -9,6 +9,7 @@ import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../features/urban_heat/data/repositories/supabase_heatmap_repository.dart';
 import '../../data/repositories/urban_heat_api_repository.dart';
+import '../widgets/api_quality_banner.dart';
 import '../../domain/entities/hotspot.dart';
 import '../../domain/repositories/urban_heat_repository.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
@@ -107,24 +108,23 @@ class _HotspotsPageState extends State<HotspotsPage> {
                         setState(() => _selectedObservationId = observation.id);
                       },
                       emptyMessage: widget.observationsRepository == null
-                          ? 'Stored observation locations are not connected on this page.'
+                          ? 'Recorded observation locations are unavailable.'
                           : 'No valid recorded observation locations are available.',
                       infoMessage: 'Historical satellite observations only. Prototype hotspot cards below have no verified coordinates and are not mapped.',
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
                       'This map shows historical stored observations only. '
-                      'Hotspot cards contain prototype predictions without '
-                      'verified coordinates or grid mapping, so they are not '
-                      'placed on the map. No district mapping is shown because '
-                      'the source records do not provide one.',
+                      'Illustrative hotspot estimates are not plotted because '
+                      'verified locations are unavailable. District labels '
+                      'are not available for these points.',
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.textSecondary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.lg),
                     Text(
-                      'Prototype hotspot ranking · not detected satellite hotspots',
+                      'Illustrative ranking; these are not confirmed satellite detections.',
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.textSecondary,
                       ),
@@ -185,140 +185,162 @@ class _HotspotsPageState extends State<HotspotsPage> {
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-          child: Padding(
-            padding: AppSpacing.screenPaddingH,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AppTopBar(onProfileTap: () => context.go('/profile')),
-                const SizedBox(height: AppSpacing.md),
-                Text('Potential Hotspots', style: AppTextStyles.pageTitle),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Top grid points ranked by Model 1 predicted LST for the '
-                  'latest week available from both models.',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              StreamBuilder<UserProfile?>(
+                stream: _profileStream,
+                builder: (context, snapshot) => AppTopBar(
+                  avatarUrl: snapshot.data?.avatarUrl,
+                  onProfileTap: () => context.go('/profile'),
                 ),
-                const SizedBox(height: AppSpacing.lg),
-                FutureBuilder<UrbanHeatResult<List<Hotspot>>>(
-                  future: _apiFuture,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    if (snapshot.hasError ||
-                        snapshot.data?.failure != null ||
-                        snapshot.data == null) {
-                      return const Text('Unable to load hotspots.');
-                    }
-                    final hotspots = snapshot.data!.data ?? const [];
-                    if (hotspots.isEmpty) {
-                      return const Text(
-                        'No model output is available for the shared weeks.',
-                      );
-                    }
-                    final temps = hotspots
-                        .map((item) => item.temp)
-                        .where((value) => value.isFinite)
-                        .toList();
-                    final minTemp = temps.isEmpty
-                        ? 0.0
-                        : temps.reduce((a, b) => a < b ? a : b);
-                    final maxTemp = temps.isEmpty
-                        ? 0.0
-                        : temps.reduce((a, b) => a > b ? a : b);
-                    const unifiedNavy = Color(0xFF00004D);
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Model-1 hotspot map',
-                          style: AppTextStyles.sectionTitle,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        UrbanHeatMap(
-                          markers: [
-                            for (final hotspot in hotspots)
-                              if (hotspot.latitude != null &&
-                                  hotspot.longitude != null)
-                                UrbanHeatMapMarker(
-                                  point: LatLng(
-                                    hotspot.latitude!,
-                                    hotspot.longitude!,
-                                  ),
-                                  label: '${hotspot.rank}',
-                                  pointId: int.tryParse(hotspot.gridId),
-                                  model1LstC: hotspot.temp,
-                                  title:
-                                      'Rank #${hotspot.rank} · Point ID #${hotspot.gridId}',
-                                  description:
-                                      'Model 1 predicted LST: '
-                                      '${hotspot.temp.toStringAsFixed(2)} °C',
-                                  color: unifiedNavy,
-                                  value: hotspot.temp,
-                                  minimum: minTemp,
-                                  maximum: maxTemp,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Padding(
+                padding: AppSpacing.screenPaddingH,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Potential Hotspots', style: AppTextStyles.pageTitle),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Top grid points ranked by Model 1 predicted LST for the '
+                      'latest week available from both models.',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    if (widget.apiRepository?.lastHotspotsQuality != null) ...[
+                      ApiQualityBanner(
+                        quality: widget.apiRepository!.lastHotspotsQuality!,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+                    FutureBuilder<UrbanHeatResult<List<Hotspot>>>(
+                      future: _apiFuture,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        if (snapshot.hasError ||
+                            snapshot.data?.failure != null ||
+                            snapshot.data == null) {
+                          return const Text('Unable to load hotspots.');
+                        }
+                        final hotspots = snapshot.data!.data ?? const [];
+                        if (hotspots.isEmpty) {
+                          return const Text(
+                            'No model output is available for the shared weeks.',
+                          );
+                        }
+                        final temps = hotspots
+                            .map((item) => item.temp)
+                            .where((value) => value.isFinite)
+                            .toList();
+                        final minTemp = temps.isEmpty
+                            ? 0.0
+                            : temps.reduce((a, b) => a < b ? a : b);
+                        final maxTemp = temps.isEmpty
+                            ? 0.0
+                            : temps.reduce((a, b) => a > b ? a : b);
+                        const unifiedNavy = Color(0xFF00004D);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'Model 1 hotspot map',
+                              style: AppTextStyles.sectionTitle,
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            UrbanHeatMap(
+                              markers: [
+                                for (final hotspot in hotspots)
+                                  if (hotspot.latitude != null &&
+                                      hotspot.longitude != null)
+                                    UrbanHeatMapMarker(
+                                      point: LatLng(
+                                        hotspot.latitude!,
+                                        hotspot.longitude!,
+                                      ),
+                                      label: '${hotspot.rank}',
+                                      pointId: int.tryParse(hotspot.gridId),
+                                      model1LstC: hotspot.temp,
+                                      title:
+                                          'Rank #${hotspot.rank} · Point ID #${hotspot.gridId}',
+                                      description:
+                                          'Model 1 predicted LST: '
+                                          '${hotspot.temp.toStringAsFixed(2)} °C',
+                                      color: unifiedNavy,
+                                      value: hotspot.temp,
+                                      minimum: minTemp,
+                                      maximum: maxTemp,
+                                    ),
+                              ],
+                              height: 280,
+                              minZoom: 10.5,
+                              maxFitZoom: 13.5,
+                              showHeatSurface: false,
+                              colorScaleLabel: 'Model 1 predicted LST (°C)',
+                              markerLegend: _HotspotsMarkerLegend(
+                                minTemp: minTemp,
+                                maxTemp: maxTemp,
+                                count: hotspots.length,
+                              ),
+                              infoMessage:
+                                  'Grid points show estimated weekly land-surface '
+                                  'temperature. District labels are not available.',
+                              emptyMessage: 'The API returned hotspots without '
+                                  'grid coordinates.',
+                            ),
+                            const SizedBox(height: AppSpacing.lg),
+                            ...hotspots.map(
+                              (item) => Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: AppSpacing.sm,
                                 ),
+                                child: _LiveHotspotCard(
+                                  item: item,
+                                  onInspect: () => context.go(
+                                    hotspotAreaDetailPath(item),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            SizedBox(
+                              height: AppSpacing.xl + AppSpacing.lg,
+                              child: ElevatedButton.icon(
+                                onPressed: () => context.go('/heatmap'),
+                                icon: const Icon(Icons.map_outlined),
+                                label: Text(
+                                  'View on Heatmap',
+                                  style: AppTextStyles.body.copyWith(
+                                    color: AppColors.surface,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.accent,
+                                  foregroundColor: AppColors.surface,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: AppSpacing.roundedSm,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ],
-                          height: 280,
-                          minZoom: 10.5,
-                          maxFitZoom: 13.5,
-                          showHeatSurface: false,
-                          colorScaleLabel: 'Model 1 predicted LST (°C)',
-                          markerLegend: _HotspotsMarkerLegend(
-                            minTemp: minTemp,
-                            maxTemp: maxTemp,
-                            count: hotspots.length,
-                          ),
-                          infoMessage: 'Grid points are real model outputs; '
-                              'district labels are not supplied by the API.',
-                          emptyMessage: 'The API returned hotspots without '
-                              'grid coordinates.',
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        ...hotspots.map(
-                          (item) => Padding(
-                            padding:
-                                const EdgeInsets.only(bottom: AppSpacing.sm),
-                            child: _LiveHotspotCard(
-                              item: item,
-                              onInspect: () => context.go(
-                                hotspotAreaDetailPath(item),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        SizedBox(
-                          height: AppSpacing.xl + AppSpacing.lg,
-                          child: ElevatedButton.icon(
-                            onPressed: () => context.go('/heatmap'),
-                            icon: const Icon(Icons.map_outlined),
-                            label: Text(
-                              'View on Heatmap',
-                              style: AppTextStyles.body.copyWith(
-                                color: AppColors.surface,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.accent,
-                              foregroundColor: AppColors.surface,
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: AppSpacing.roundedSm,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+                        );
+                      },
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -695,16 +717,6 @@ class _HotspotsMarkerLegend extends StatelessWidget {
                   shape: BoxShape.circle,
                   border: Border.all(color: Colors.white, width: 1.5),
                 ),
-                child: const Center(
-                  child: Text(
-                    '1',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
@@ -716,6 +728,7 @@ class _HotspotsMarkerLegend extends StatelessWidget {
                   style: AppTextStyles.caption.copyWith(
                     color: AppColors.textSecondary,
                   ),
+                  softWrap: true,
                 ),
               ),
             ],

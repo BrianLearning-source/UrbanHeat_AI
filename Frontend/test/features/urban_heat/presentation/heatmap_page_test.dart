@@ -32,12 +32,9 @@ void main() {
 
     expect(find.byType(FlutterMap), findsOneWidget);
     expect(find.text('Stored observation points'), findsOneWidget);
-    expect(
-      find.text('Stored numeric lst value (unit unknown)'),
-      findsOneWidget,
-    );
-    expect(find.text('31.70 (unit unknown)'), findsOneWidget);
-    expect(find.text('Supabase · malang_climate_pilot.lst'), findsOneWidget);
+    expect(find.text('Recorded value'), findsOneWidget);
+    expect(find.text('31.70 (unit not provided)'), findsOneWidget);
+    expect(find.textContaining('malang_climate_pilot'), findsNothing);
     expect(find.text('Observation, not prediction'), findsOneWidget);
     expect(
       find.textContaining('Last observation date: 08 Jun 2024.'),
@@ -56,10 +53,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(
-      find.textContaining('No rows with a valid date, coordinate'),
+      find.textContaining(
+        'No recorded observations with a valid date and location are available.',
+      ),
       findsOneWidget,
     );
-    expect(find.textContaining('malang_climate_pilot'), findsOneWidget);
+    expect(find.textContaining('malang_climate_pilot'), findsNothing);
     expect(find.byType(FlutterMap), findsOneWidget);
   });
 }

@@ -10,7 +10,9 @@ import '../../../../shared/widgets/animated_interaction.dart';
 import '../../../../shared/widgets/info_card.dart';
 
 class PlanningPage extends StatefulWidget {
-  const PlanningPage({super.key});
+  const PlanningPage({super.key, this.prefill});
+
+  final Map<String, dynamic>? prefill;
 
   @override
   State<PlanningPage> createState() => _PlanningPageState();
@@ -20,14 +22,79 @@ class _PlanningPageState extends State<PlanningPage> {
   late Future<List<PlanningItem>> _planningFuture;
   final Set<String> _removingIds = <String>{};
 
+  bool _prefillHandled = false;
+
   @override
   void initState() {
     super.initState();
     _refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _handlePrefill());
+  }
+
+  @override
+  void didUpdateWidget(covariant PlanningPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.prefill != oldWidget.prefill) {
+      _prefillHandled = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _handlePrefill());
+    }
+  }
+
+  Future<void> _handlePrefill() async {
+    if (_prefillHandled || widget.prefill == null || widget.prefill!.isEmpty) return;
+    _prefillHandled = true;
+    final p = widget.prefill!;
+    final sourcePointId = p['source_point_id'] is int ? p['source_point_id'] as int : int.tryParse('${p['source_point_id'] ?? ''}');
+    final week = DateTime.tryParse('${p['source_week_start'] ?? ''}');
+    final draft = PlanningItem(
+      id: PlanningItem.newId(),
+      userId: 'guest-user',
+      title: (p['title'] ?? '').toString(),
+      description: (p['description'] ?? '').toString(),
+      scheduledAt: DateTime.now().add(const Duration(days: 1)),
+      status: PlanningStatus.upcoming,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+      sourceType: p['source_type']?.toString(),
+      sourcePointId: sourcePointId,
+      sourceWeekStart: week,
+      sourceRecommendationId: p['source_recommendation_id']?.toString(),
+      sourceLatitude: (p['source_latitude'] as num?)?.toDouble(),
+      sourceLongitude: (p['source_longitude'] as num?)?.toDouble(),
+      sourceLabel: p['source_label']?.toString(),
+    );
+
+    final existing = await _planningFuture;
+    final duplicate = planningRepository.findDuplicateFromSource(draft, existing);
+    if (!mounted) return;
+    if (duplicate != null) {
+      final openExisting = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Planning already exists'),
+          content: Text('An upcoming plan for this recommendation already exists:\n\n"${duplicate.title}".\n\nYou can open/edit the existing item instead of creating a duplicate.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Edit existing')),
+          ],
+        ),
+      );
+      if (openExisting == true && mounted) {
+        await _openPlannerDialog(duplicate);
+      }
+      return;
+    }
+
+    await _openPlannerDialog(draft);
   }
 
   void _refresh() {
     _planningFuture = planningRepository.loadPlannings();
+  }
+
+  Future<void> _refreshFromRemote() async {
+    setState(_refresh);
+    await _planningFuture;
   }
 
   String _formatDate(DateTime dateTime) {
@@ -59,6 +126,10 @@ class _PlanningPageState extends State<PlanningPage> {
     setState(_refresh);
     if (saveResult == PlanningWriteResult.localOnly) {
       _showLocalOnlyMessage('Plan saved on this device only.');
+    } else if (saveResult == PlanningWriteResult.conflict) {
+      _showLocalOnlyMessage(
+        'A newer remote plan exists. Your local edit remains pending.',
+      );
     }
   }
 
@@ -68,6 +139,10 @@ class _PlanningPageState extends State<PlanningPage> {
     setState(_refresh);
     if (result == PlanningWriteResult.localOnly) {
       _showLocalOnlyMessage('Completion status saved on this device only.');
+    } else if (result == PlanningWriteResult.conflict) {
+      _showLocalOnlyMessage(
+        'A newer remote plan exists. Completion remains pending.',
+      );
     }
   }
 
@@ -124,6 +199,10 @@ class _PlanningPageState extends State<PlanningPage> {
     setState(_refresh);
     if (result == PlanningWriteResult.localOnly) {
       _showLocalOnlyMessage('Plan removed on this device only.');
+    } else if (result == PlanningWriteResult.conflict) {
+      _showLocalOnlyMessage(
+        'A newer remote plan exists. The local delete was not applied.',
+      );
     }
   }
 
@@ -142,6 +221,13 @@ class _PlanningPageState extends State<PlanningPage> {
         elevation: 0,
         title: const Text('Planning & reminders'),
         actions: [
+          PressScale(
+            child: IconButton(
+              onPressed: _refreshFromRemote,
+              icon: const Icon(Icons.refresh_rounded),
+              tooltip: 'Sync planning',
+            ),
+          ),
           PressScale(
             child: IconButton(
               onPressed: () => _openPlannerDialog(),
@@ -179,10 +265,39 @@ class _PlanningPageState extends State<PlanningPage> {
                   .toList()
                 ..sort((a, b) => b.scheduledAt.compareTo(a.scheduledAt));
 
-          return ListView(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            children: [
-              if (upcoming.isNotEmpty) ...[
+          return RefreshIndicator(
+            onRefresh: _refreshFromRemote,
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              children: [
+                if (planningRepository.lastRemoteSyncFailed) ...[
+                  InfoCard(
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.cloud_off_rounded,
+                          size: 20,
+                          color: AppColors.accent,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            'Cloud sync unavailable — showing plans saved in this browser only.',
+                            style: AppTextStyles.caption.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _refreshFromRemote,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                if (upcoming.isNotEmpty) ...[
                 _SectionHeader(title: 'Upcoming'),
                 const SizedBox(height: AppSpacing.sm),
                 ...upcoming.indexed.map((entry) {
@@ -226,7 +341,8 @@ class _PlanningPageState extends State<PlanningPage> {
                 }),
               ] else
                 const _NoSectionItem(label: 'No completed plans'),
-            ],
+              ],
+            ),
           );
         },
       ),
@@ -496,9 +612,11 @@ class _PlanningEditorDialogState extends State<_PlanningEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final existing = widget.existingItem;
+    final hasSource = existing?.hasSourceContext == true;
     return AlertDialog(
       title: Text(
-        widget.existingItem == null ? 'Add planning' : 'Edit planning',
+        existing == null ? 'Add planning' : 'Edit planning',
       ),
       content: SingleChildScrollView(
         child: Form(
@@ -507,6 +625,28 @@ class _PlanningEditorDialogState extends State<_PlanningEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (hasSource) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.accent.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.accent.withValues(alpha: 0.2)),
+                  ),
+                  child: Text(
+                    'Prefilled from mitigation recommendation${existing?.sourceLabel == null ? '' : ': ${existing!.sourceLabel}'}. '
+                    'You can edit details and choose your own date/time before saving.',
+                    style: const TextStyle(
+                      color: AppColors.primary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                const SizedBox(height: 12),
+              ],
               TextFormField(
                 controller: _titleController,
                 decoration: const InputDecoration(
@@ -590,7 +730,7 @@ class _PlanningEditorDialogState extends State<_PlanningEditorDialog> {
 
             final now = DateTime.now();
             final item = PlanningItem(
-              id: widget.existingItem?.id ?? 'p-${now.millisecondsSinceEpoch}',
+              id: widget.existingItem?.id ?? PlanningItem.newId(),
               userId: widget.existingItem?.userId ?? 'guest-user',
               title: title,
               description: description,
@@ -598,6 +738,13 @@ class _PlanningEditorDialogState extends State<_PlanningEditorDialog> {
               status: widget.existingItem?.status ?? PlanningStatus.upcoming,
               createdAt: widget.existingItem?.createdAt ?? now,
               updatedAt: now,
+              sourceType: widget.existingItem?.sourceType,
+              sourcePointId: widget.existingItem?.sourcePointId,
+              sourceWeekStart: widget.existingItem?.sourceWeekStart,
+              sourceRecommendationId: widget.existingItem?.sourceRecommendationId,
+              sourceLatitude: widget.existingItem?.sourceLatitude,
+              sourceLongitude: widget.existingItem?.sourceLongitude,
+              sourceLabel: widget.existingItem?.sourceLabel,
             );
 
             Navigator.of(context).pop(item);

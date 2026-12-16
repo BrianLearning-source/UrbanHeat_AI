@@ -23,6 +23,8 @@ def get_repository():
         return SupabaseRepository(
             url=settings.supabase_url,
             key=settings.database_key,
+            active_dataset_version_id=settings.active_version_id or None,
+            allow_validated_fallback=settings.allow_validated_dataset_fallback,
         )
     except RepositoryError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

@@ -10,6 +10,7 @@ import '../../../../shared/widgets/info_card.dart';
 import '../../../../shared/widgets/urban_heat_map.dart';
 import '../../data/models/heatmap_observation.dart';
 import '../../data/models/urban_heat_api_models.dart';
+import '../widgets/api_quality_banner.dart';
 import '../../data/repositories/supabase_heatmap_repository.dart';
 import '../../data/repositories/urban_heat_api_repository.dart';
 import '../../../profile/domain/entities/user_profile.dart';
@@ -249,7 +250,6 @@ class _HeatmapPageState extends State<HeatmapPage> {
       (point) => point.pointId == selected.id,
       orElse: () => data.points.first,
     );
-    final missing = data.gridPoints - data.predictedPoints.length;
     final mapHeight = (MediaQuery.sizeOf(context).height * 0.48).clamp(
       280.0,
       420.0,
@@ -259,6 +259,10 @@ class _HeatmapPageState extends State<HeatmapPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (data.quality != null) ...[
+            ApiQualityBanner(quality: data.quality!),
+            const SizedBox(height: AppSpacing.md),
+          ],
           Row(
             children: [
               const Icon(
@@ -363,8 +367,8 @@ class _HeatmapPageState extends State<HeatmapPage> {
                 ? 'Model 2 spatial anomaly (°C), independent layer'
                 : 'Model 1 predicted LST (°C)',
             surfaceDescription: isAnomaly
-                ? 'Estimated anomaly surface from Model 2 grid outputs; values are relative to the city weekly mean, not absolute temperature.'
-                : 'Estimated LST surface from Model 1 grid outputs; values are model predictions, not observations.',
+                ? 'Estimated weekly temperature anomaly relative to the city mean; this is not absolute temperature.'
+                : 'Estimated weekly land-surface temperature from Model 1; this is a model estimate, not a ground measurement.',
             selectedLocationInfo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -396,12 +400,12 @@ class _HeatmapPageState extends State<HeatmapPage> {
                       _observationDetail(
                         'Model 1 LST',
                         apiPoint.predictedLstC?.toStringAsFixed(2) ??
-                            'Not available (${apiPoint.lstStatus})',
+                            'Not available for this point',
                       ),
                       _observationDetail(
                         'Model 2 anomaly',
                         apiPoint.predictedAnomalyC?.toStringAsFixed(2) ??
-                            'Not available (${apiPoint.anomalyStatus})',
+                            'Not available for this point',
                       ),
                       _observationDetail(
                         'Historical observed LST',
@@ -424,9 +428,8 @@ class _HeatmapPageState extends State<HeatmapPage> {
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
-            'Data status: ${observations.length} of ${data.gridPoints} grid points '
-            'have a value for the selected layer; $missing have no output for at '
-            'least one model and are not filled with estimates. ${data.warnings.join(' ')}',
+            '${observations.length} of ${data.gridPoints} grid points have a value '
+            'for the selected layer. Missing values are left blank.',
             style: AppTextStyles.caption.copyWith(
               color: AppColors.textSecondary,
             ),
@@ -482,7 +485,7 @@ class _HeatmapPageState extends State<HeatmapPage> {
   Widget _buildEmptyState() {
     return UrbanHeatMap(
       height: 360,
-      emptyMessage: 'No rows with a valid date, coordinate, and numeric lst value are available from malang_climate_pilot.',
+      emptyMessage: 'No recorded observations with a valid date and location are available.',
     );
   }
 
@@ -592,8 +595,8 @@ class _HeatmapPageState extends State<HeatmapPage> {
                     _formatDate(selectedObservation.dateKey),
                   ),
                   _observationDetail(
-                    'Numeric label',
-                    '${selectedObservation.lst.toStringAsFixed(2)} (unit unknown)',
+                    'Recorded value',
+                    '${selectedObservation.lst.toStringAsFixed(2)} (unit not provided)',
                   ),
                   _observationDetail(
                     'NDVI',
@@ -604,14 +607,6 @@ class _HeatmapPageState extends State<HeatmapPage> {
                     'Coordinates',
                     '${selectedObservation.latitude.toStringAsFixed(5)}, '
                         '${selectedObservation.longitude.toStringAsFixed(5)}',
-                  ),
-                  _observationDetail(
-                    'Data source',
-                    'Supabase · malang_climate_pilot.lst',
-                  ),
-                  _observationDetail(
-                    'Data status',
-                    'Stored observation; unit and provenance unverified',
                   ),
                   _observationDetail(
                     'Record type',

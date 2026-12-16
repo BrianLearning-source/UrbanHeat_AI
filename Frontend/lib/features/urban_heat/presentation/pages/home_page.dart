@@ -215,6 +215,27 @@ class _CityOutlook {
   final ApiHeatmapData? heatmap;
 }
 
+String _qualitySummary(ApiQualityMetadata quality) {
+  if (quality.evaluationStatus == 'outside_evaluated_holdout') {
+    return 'This period is outside the model evaluation range.';
+  }
+  if (quality.status == 'incomplete' ||
+      quality.status == 'partial' ||
+      quality.isFullWeek == false) {
+    return 'Data for this period is incomplete.';
+  }
+  if (quality.status == 'invalid_label' || quality.labelValid == false) {
+    return 'Historical values for this period are not eligible for evaluation.';
+  }
+  if (quality.status == 'no_source') {
+    return 'No historical model data is available for this period.';
+  }
+  if (quality.status == 'complete') {
+    return 'Historical data is available for this period.';
+  }
+  return 'Data quality details are not available for this period.';
+}
+
 @visibleForTesting
 List<double> validPredictedLstValues(Iterable<ApiHeatmapPoint> points) => points
     .map((point) => point.predictedLstC)
@@ -493,13 +514,22 @@ class _HeroOutlookCard extends StatelessWidget {
                             color: AppColors.surface.withValues(alpha: 0.7),
                           ),
                         ),
+                        if (outlook.heatmap?.quality != null) ...[
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            _qualitySummary(outlook.heatmap!.quality!),
+                            style: AppTextStyles.caption.copyWith(
+                              color: AppColors.surface.withValues(alpha: 0.75),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
                       outlook.meanLstC == null
-                          ? 'No valid finite Model 1 LST values · data week ${_formatDate(outlook.week)}'
-                          : '${outlook.pointCount} valid grid points · data week ${_formatDate(outlook.week)}',
+                          ? 'No temperature estimate is available · week ${_formatDate(outlook.week)}'
+                          : 'Estimate across ${outlook.pointCount} grid points · week ${_formatDate(outlook.week)}',
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.surface.withValues(alpha: 0.7),
                       ),
@@ -775,7 +805,7 @@ class _SurfaceHeatIntensityCardState extends State<_SurfaceHeatIntensityCard> {
         if (summary.isDummy) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Simulated backend data • ${summary.modelVersion}',
+            'Simulated outlook data; this is not a live prediction.',
             style: AppTextStyles.caption.copyWith(
               color: AppColors.textSecondary,
             ),

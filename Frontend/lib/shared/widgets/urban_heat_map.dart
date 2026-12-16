@@ -818,60 +818,154 @@ class _UrbanHeatMapState extends State<UrbanHeatMap>
       for (var i = 0; i < colorCount; i++) i / (colorCount - 1),
     ];
     final unitSuffix = widget.colorScaleLabel.contains('°C') ? ' °C' : '';
+    final minimumLabel = widget.divergingZeroCentered
+        ? '${minimum.toStringAsFixed(2)}$unitSuffix · Cooler'
+        : '${minimum.toStringAsFixed(2)}$unitSuffix · Lower';
+    final meanLabel = '0.00$unitSuffix · Mean';
+    final maximumLabel = widget.divergingZeroCentered
+        ? '+${maximum.toStringAsFixed(2)}$unitSuffix · Warmer'
+        : '${maximum.toStringAsFixed(2)}$unitSuffix · Higher';
+    final tickStyle = AppTextStyles.caption.copyWith(
+      color: AppColors.textSecondary,
+      fontSize: 11,
+      height: 1.3,
+    );
+
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(widget.colorScaleLabel, style: AppTextStyles.caption),
+        Text(
+          widget.colorScaleLabel,
+          style: AppTextStyles.caption,
+          softWrap: true,
+        ),
         const SizedBox(height: AppSpacing.xs),
-        SizedBox(
-          width: double.infinity,
-          height: 12,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  stops: stops,
-                  colors: widget.gradientColors,
-                ),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(7),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                stops: stops,
+                colors: widget.gradientColors,
               ),
             ),
+            child: const SizedBox(width: double.infinity, height: 14),
           ),
         ),
         const SizedBox(height: AppSpacing.xs),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Text(
-                widget.divergingZeroCentered
-                    ? '${minimum.toStringAsFixed(2)}$unitSuffix · Cooler'
-                    : '${minimum.toStringAsFixed(2)}$unitSuffix · Lower',
-                style: AppTextStyles.caption,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (widget.divergingZeroCentered)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  '0.00$unitSuffix · Mean',
-                  style: AppTextStyles.caption,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final narrow = constraints.maxWidth < 360;
+
+            if (widget.divergingZeroCentered && narrow) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          minimumLabel,
+                          style: tickStyle,
+                          softWrap: true,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          maximumLabel,
+                          style: tickStyle,
+                          textAlign: TextAlign.end,
+                          softWrap: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    meanLabel,
+                    style: tickStyle,
+                    textAlign: TextAlign.center,
+                    softWrap: true,
+                  ),
+                ],
+              );
+            }
+
+            if (widget.divergingZeroCentered) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      minimumLabel,
+                      style: tickStyle,
+                      softWrap: true,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      meanLabel,
+                      style: tickStyle,
+                      textAlign: TextAlign.center,
+                      softWrap: true,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      maximumLabel,
+                      style: tickStyle,
+                      textAlign: TextAlign.end,
+                      softWrap: true,
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            if (narrow) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(minimumLabel, style: tickStyle, softWrap: true),
+                  const SizedBox(height: 2),
+                  Text(
+                    maximumLabel,
+                    style: tickStyle,
+                    textAlign: TextAlign.right,
+                    softWrap: true,
+                  ),
+                ],
+              );
+            }
+
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    minimumLabel,
+                    style: tickStyle,
+                    softWrap: true,
+                  ),
                 ),
-              ),
-            Flexible(
-              child: Text(
-                widget.divergingZeroCentered
-                    ? '+${maximum.toStringAsFixed(2)}$unitSuffix · Warmer'
-                    : '${maximum.toStringAsFixed(2)}$unitSuffix · Higher',
-                style: AppTextStyles.caption,
-                textAlign: TextAlign.end,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    maximumLabel,
+                    style: tickStyle,
+                    textAlign: TextAlign.end,
+                    softWrap: true,
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ],
     );

@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     notification_dispatch_secret: str = Field(default="")
     fcm_service_account_json: str = Field(default="")
     fcm_expected_project_id: str = Field(default="")
+    active_dataset_version_id: str = Field(default="")
+    allow_validated_dataset_fallback: bool = Field(default=False)
     notification_dispatch_lease_seconds: int = Field(default=120, ge=1)
     notification_dispatch_max_attempts: int = Field(default=5, ge=1)
     notification_dispatch_retry_delay_seconds: int = Field(default=60, ge=0)
@@ -52,6 +54,10 @@ class Settings(BaseSettings):
     @property
     def has_credentials(self) -> bool:
         return bool(self.supabase_url and self.database_key)
+
+    @property
+    def active_version_id(self) -> str:
+        return self.active_dataset_version_id.strip()
 
     @property
     def allowed_origins(self) -> list[str]:

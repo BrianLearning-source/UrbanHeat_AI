@@ -96,6 +96,7 @@ class _FakeUrbanHeatRepository implements UrbanHeatRepository {
 
   @override
   Future<UrbanHeatResult<List<Mitigation>>> getMitigations(
-    String gridId,
-  ) async => (data: const <Mitigation>[], failure: null);
+    String gridId, {
+    DateTime? weekStart,
+  }) async => (data: const <Mitigation>[], failure: null);
 }

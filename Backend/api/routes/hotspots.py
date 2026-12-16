@@ -65,4 +65,8 @@ def get_hotspots(
         city_mean_lst_c=city_mean,
         points=points,
         warnings=heatmap.warnings,
+        dataset_version=heatmap.dataset_version,
+        evaluation=heatmap.evaluation,
+        quality=heatmap.quality,
+        model1_calibration=heatmap.model1_calibration,
     )

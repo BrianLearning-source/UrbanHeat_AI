@@ -4,13 +4,23 @@ import math
 from typing import Any
 
 import pandas as pd
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
+from ..calibration import SurfaceMetadata, calibrate_model1_prediction
 from ..config import settings
 from ..dependencies import get_model_bundles, get_repository
 from ..models_loader import predict_layer
 from ..repositories.supabase import MODEL1_TABLE, MODEL2_TABLE
-from ..schemas import ModelOutput, PredictRequest, PredictResponse
+from ..schemas import (
+    CalibrationMetadata,
+    DatasetVersionMetadata,
+    EvaluationMetadata,
+    ModelOutput,
+    PredictionQuality,
+    PredictRequest,
+    PredictResponse,
+)
+from ..quality import EVALUATION_END, EVALUATION_START, evaluation_status
 
 router = APIRouter(tags=["predict"])
 
@@ -45,6 +55,10 @@ def predict(
     point_id = request.point_id
     week = request.week_start.isoformat()
     fallback = settings.aqua_share_fallback
+    try:
+        version = repository.active_dataset_version()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     warnings: list[str] = [
         "Feature rows are archived weekly values for the target week; this is a "
         "hindcast-style reconstruction, not a forecast without weather inputs."
@@ -62,6 +76,10 @@ def predict(
         warnings.append(f"No grid point record was found for point_id {point_id}.")
 
     outputs: dict[str, ModelOutput] = {}
+    quality_status = "complete"
+    quality_is_full_week: bool | None = None
+    quality_label_valid: bool | None = None
+    quality_n_real_days: int | None = None
     for name in ("model1", "model2"):
         bundle = bundles[name]
         features = list(bundle["features"])
@@ -72,6 +90,8 @@ def predict(
 
         notes: list[str] = []
         if rows.empty:
+            if name == "model2":
+                quality_status = "no_source"
             outputs[name] = ModelOutput(
                 status="no_source_row",
                 model_version=bundle.get("model_version"),
@@ -85,6 +105,26 @@ def predict(
             continue
 
         row = rows.iloc[0]
+        if name == "model2":
+            quality_is_full_week = (
+                bool(row.get("is_full_week"))
+                if row.get("is_full_week") is not None
+                else None
+            )
+            quality_label_valid = (
+                bool(row.get("label_valid"))
+                if row.get("label_valid") is not None
+                else None
+            )
+            quality_n_real_days = (
+                int(row.get("n_real_days"))
+                if row.get("n_real_days") is not None
+                else None
+            )
+            if quality_is_full_week is False:
+                quality_status = "incomplete"
+            elif quality_label_valid is False:
+                quality_status = "invalid_label"
         frame = pd.DataFrame([{column: row.get(column) for column in features}])
         frame.insert(0, "week_start", week)
         frame.insert(0, "point_id", point_id)
@@ -106,6 +146,8 @@ def predict(
             feature for feature in features if frame[feature].isna().any()
         ]
         if missing:
+            if name == "model2":
+                quality_status = "missing_features"
             outputs[name] = ModelOutput(
                 status="missing_features",
                 model_version=bundle.get("model_version"),
@@ -131,6 +173,8 @@ def predict(
             if applied_fallback:
                 notes.append("Output used an explicitly configured aqua_share fallback.")
         except Exception as exc:
+            if name == "model2":
+                quality_status = "inference_error"
             outputs[name] = ModelOutput(
                 status="inference_error",
                 model_version=bundle.get("model_version"),
@@ -144,6 +188,38 @@ def predict(
             warnings.append(f"{name}: inference failed: {type(exc).__name__}: {exc}")
             continue
 
+        calibration_meta: CalibrationMetadata | None = None
+        if name == "model1" and value is not None:
+            surface = SurfaceMetadata(
+                point_id=point_id,
+                latitude=latitude,
+                longitude=longitude,
+                ndvi=_finite(row.get("ndvi")),
+                ndbi=_finite(row.get("ndbi")),
+                landcover_class=(
+                    str(point_row["landcover_class"])
+                    if point_row.get("landcover_class") is not None
+                    else None
+                ),
+                builtup_pct=_finite(point_row.get("builtup_pct")),
+                observation_date=request.week_start,
+            )
+            calibration_result = calibrate_model1_prediction(value, surface)
+            value = calibration_result.calibrated_lst_c
+            calibration_meta = CalibrationMetadata(
+                status=calibration_result.status,
+                applied=calibration_result.applied,
+                raw_value_c=calibration_result.raw_model1_lst_c,
+                calibrated_value_c=calibration_result.calibrated_lst_c,
+                surface_category=calibration_result.surface_category,
+                calibration_version=calibration_result.calibration_version,
+                provenance=calibration_result.provenance,
+                explanation=calibration_result.explanation,
+                reference_sample_count=calibration_result.reference_sample_count,
+                min_required_samples=calibration_result.min_required_samples,
+            )
+            notes.append(calibration_result.explanation)
+
         outputs[name] = ModelOutput(
             status="available",
             model_version=bundle.get("model_version"),
@@ -154,6 +230,7 @@ def predict(
             features=features,
             feature_values=_feature_values(frame.iloc[0], features),
             notes=notes,
+            calibration=calibration_meta,
         )
 
     if outputs["model1"].status == "available" and outputs["model2"].status == "available":
@@ -171,4 +248,22 @@ def predict(
         model2=outputs["model2"],
         warnings=warnings,
         prediction_persisted=False,
+        dataset_version=DatasetVersionMetadata(
+            id=str(version["id"]),
+            version_code=str(version["version_code"]),
+            status=str(version["status"]),
+            grid_count=int(version["grid_count"]),
+        ),
+        quality=PredictionQuality(
+            week=request.week_start,
+            is_full_week=quality_is_full_week,
+            label_valid=quality_label_valid,
+            n_real_days=quality_n_real_days,
+            evaluation=EvaluationMetadata(
+                status=evaluation_status(request.week_start),
+                period_start=EVALUATION_START,
+                period_end=EVALUATION_END,
+            ),
+            status=quality_status,
+        ),
     )

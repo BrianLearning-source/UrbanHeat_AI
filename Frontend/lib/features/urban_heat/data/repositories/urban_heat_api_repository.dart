@@ -106,6 +106,8 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
   final UrbanHeatApiService _service;
   Future<List<DateTime>>? _availableWeeksFuture;
   final Map<String, Future<ApiPrediction>> _predictionCache = {};
+  ApiQualityMetadata? lastHotspotsQuality;
+  ApiCalibrationMetadata? lastHotspotsCalibration;
 
   Future<ApiHeatmapData> heatmap({
     required DateTime week,
@@ -208,7 +210,10 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
     final json = await _service.get(
       '/hotspots?week=${_date(week)}&limit=$limit&model=both',
     );
-    return ApiHotspotsData.fromJson(json);
+    final data = ApiHotspotsData.fromJson(json);
+    lastHotspotsQuality = data.quality;
+    lastHotspotsCalibration = data.model1Calibration;
+    return data;
   }
 
   @override
@@ -330,42 +335,90 @@ class UrbanHeatApiRepository implements UrbanHeatRepository {
     return (data: <ShapDimension>[], failure: null);
   }
 
+  ApiMitigationsData? _lastMitigations;
+
+  ApiMitigationsData? get lastMitigations => _lastMitigations;
+
+  Future<UrbanHeatResult<ApiMitigationsData>> getMitigationsData(
+    String gridId, {
+    DateTime? weekStart,
+  }) async {
+    final pointId = int.tryParse(gridId);
+    if (pointId == null) {
+      return (
+        data: null,
+        failure: const UnexpectedFailure(),
+      );
+    }
+    try {
+      DateTime? week = weekStart;
+      if (week == null) {
+        final weeks = await availableWeeks();
+        weeks.sort();
+        if (weeks.isEmpty) {
+          return (
+            data: null,
+            failure: const UnexpectedFailure(),
+          );
+        }
+        week = weeks.last;
+      }
+      final payload = await _service.get(
+        '/mitigations?point_id=$pointId&week=${_date(week)}',
+      );
+      final data = ApiMitigationsData.fromJson(payload);
+      _lastMitigations = data;
+      return (data: data, failure: null);
+    } on ApiException {
+      return (data: null, failure: const NetworkFailure());
+    } catch (_) {
+      return (data: null, failure: const UnexpectedFailure());
+    }
+  }
+
   @override
   Future<UrbanHeatResult<List<Mitigation>>> getMitigations(
-    String gridId,
-  ) async {
-    return (
-      data: const [
-        Mitigation(
-          category: 'Greening',
-          title: 'Increase shaded vegetation',
-          target: 'Selected area',
-          impact: 'Not quantified',
-          description: 'General planning option; no measured relief is claimed.',
-          badge: 'General recommendation',
-          details: 'Applies to hot areas identified by Model 1 LST.',
-        ),
-        Mitigation(
-          category: 'Roofing',
-          title: 'Use reflective or cool roofing',
-          target: 'Selected area',
-          impact: 'Not quantified',
-          description: 'General planning option; no measured relief is claimed.',
-          badge: 'General recommendation',
-          details: 'Applies to built-up areas with elevated LST.',
-        ),
-        Mitigation(
-          category: 'Shading',
-          title: 'Add shade along walking routes',
-          target: 'Selected area',
-          impact: 'Not quantified',
-          description: 'General planning option; no measured relief is claimed.',
-          badge: 'General recommendation',
-          details: 'Applies where model anomaly indicates above-city-mean heat.',
-        ),
-      ],
-      failure: null,
-    );
+    String gridId, {
+    DateTime? weekStart,
+  }) async {
+    final result = await getMitigationsData(gridId, weekStart: weekStart);
+    if (result.failure != null || result.data == null) {
+      return (data: null, failure: result.failure);
+    }
+    final data = result.data!;
+    final items = data.recommendations
+        .map(
+          (r) => Mitigation(
+            id: r.id,
+            category: r.category,
+            title: r.title,
+            target: r.target,
+            impact: r.impact,
+            description: r.description,
+            badge: r.badge,
+            details: r.details,
+            priority: r.priority,
+            dataStatus: r.dataStatus,
+            implementationSteps: r.implementationSteps,
+            reason: r.reason,
+            origin: r.origin,
+            planningEligible: r.planningEligible,
+            evidence: r.evidence
+                .map(
+                  (e) => MitigationEvidence(
+                    source: e.source,
+                    label: e.label,
+                    feature: e.feature,
+                    value: e.value,
+                    unit: e.unit,
+                    note: e.note,
+                  ),
+                )
+                .toList(),
+          ),
+        )
+        .toList();
+    return (data: items, failure: null);
   }
 
   static String _date(DateTime value) =>

@@ -83,7 +83,7 @@ GoRouter createAppRouter({
       heatIntensityRepository ??
       (liveApi != null ? UrbanHeatApiHeatIntensityRepository(liveApi) : null);
   final heatmapRepo = heatmapRepository ?? heatmapObservationRepository;
-  final urbanHeatRepo = urbanHeatRepository ?? urbanHeatFeatureRepository;
+  final urbanHeatRepo = urbanHeatRepository ?? liveApi ?? urbanHeatFeatureRepository;
   final profileRepo = profile ?? const MockProfileRepository();
   final onboardingRepo = onboarding ?? onboardingRepository;
   final authRefreshListenable = _AuthStateRefreshListenable(
@@ -196,7 +196,12 @@ GoRouter createAppRouter({
       ),
       GoRoute(
         path: '/planning',
-        builder: (context, state) => const PlanningPage(),
+        builder: (context, state) {
+          final extra = state.extra is Map
+              ? Map<String, dynamic>.from(state.extra as Map)
+              : null;
+          return PlanningPage(prefill: extra);
+        },
       ),
       GoRoute(path: '/', redirect: (_, _) => '/splash'),
       // Tiap tab punya riwayat sendiri; indexedStack menjaga tab lain tetap tersimpan.
@@ -239,6 +244,7 @@ GoRouter createAppRouter({
                 builder: (context, state) => HeatmapPage(
                   repository: heatmapRepo,
                   apiRepository: liveApi,
+                  profileRepository: profileRepo,
                 ),
                 routes: [
                   GoRoute(
@@ -246,6 +252,7 @@ GoRouter createAppRouter({
                     builder: (context, state) => PredictionResultPage(
                       observationsRepository: heatmapRepo,
                       apiRepository: liveApi,
+                      profileRepository: profileRepo,
                       predictionArgs: state.extra is Map
                           ? Map<String, dynamic>.from(state.extra as Map)
                           : null,
@@ -264,6 +271,7 @@ GoRouter createAppRouter({
                   repository: urbanHeatRepo,
                   observationsRepository: heatmapRepo,
                   apiRepository: liveApi,
+                  profileRepository: profileRepo,
                 ),
                 routes: [
                   GoRoute(

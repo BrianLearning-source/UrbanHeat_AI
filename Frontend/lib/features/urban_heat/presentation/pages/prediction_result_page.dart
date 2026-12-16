@@ -16,6 +16,8 @@ import '../../../../shared/widgets/urban_heat_map.dart';
 import '../../data/repositories/supabase_heatmap_repository.dart';
 import '../../data/repositories/urban_heat_api_repository.dart';
 import '../../data/models/urban_heat_api_models.dart';
+import '../widgets/api_quality_banner.dart';
+import '../widgets/prediction_environmental_indicators.dart';
 
 class PredictionResultPage extends StatefulWidget {
   const PredictionResultPage({
@@ -148,7 +150,13 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const AppTopBar(),
+              StreamBuilder<UserProfile?>(
+                stream: _profileStream,
+                builder: (context, snapshot) => AppTopBar(
+                  avatarUrl: snapshot.data?.avatarUrl,
+                  onProfileTap: () => context.go('/profile'),
+                ),
+              ),
               Padding(
                 padding: AppSpacing.screenPaddingH,
                 child: Column(
@@ -169,8 +177,7 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                         if (snapshot.hasError || !snapshot.hasData) {
                           return InfoCard(
                             child: Text(
-                              'Live prediction unavailable: '
-                              '${snapshot.error ?? 'unknown error'}',
+                              "We couldn't load this prediction. Please try again later.",
                               style: AppTextStyles.caption,
                             ),
                           );
@@ -179,7 +186,17 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (prediction.quality != null) ...[
+                              ApiQualityBanner(quality: prediction.quality!),
+                              const SizedBox(height: AppSpacing.lg),
+                            ],
                             _LivePredictionGaugeCard(prediction: prediction),
+                            const SizedBox(height: AppSpacing.lg),
+                            PredictionEnvironmentalIndicators(
+                              latitude: prediction.latitude,
+                              longitude: prediction.longitude,
+                              featureValues: prediction.model1.featureValues,
+                            ),
                             const SizedBox(height: AppSpacing.lg),
                             _LivePredictionContext(prediction: prediction),
                             const SizedBox(height: AppSpacing.lg),
@@ -241,12 +258,12 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                                     const SizedBox(height: AppSpacing.xs),
                                     Text(
                                       'Model 1 (Absolute LST): '
-                                      '${prediction.model1.valueC != null ? '${prediction.model1.valueC!.toStringAsFixed(2)} °C' : 'Unavailable (${prediction.model1.status})'}',
+                                      '${prediction.model1.valueC != null ? '${prediction.model1.valueC!.toStringAsFixed(2)} °C' : 'Not available'}',
                                       style: AppTextStyles.caption,
                                     ),
                                     Text(
                                       'Model 2 (Spatial Anomaly): '
-                                      '${prediction.model2.valueC != null ? '${prediction.model2.valueC! >= 0 ? '+' : ''}${prediction.model2.valueC!.toStringAsFixed(2)} °C' : 'Unavailable (${prediction.model2.status})'}',
+                                      '${prediction.model2.valueC != null ? '${prediction.model2.valueC! >= 0 ? '+' : ''}${prediction.model2.valueC!.toStringAsFixed(2)} °C' : 'Not available'}',
                                       style: AppTextStyles.caption,
                                     ),
                                   ],
@@ -260,7 +277,7 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                                   'grid ${prediction.pointId}.',
                             ),
                             const SizedBox(height: AppSpacing.lg),
-                            _LiveModelDiagnostics(prediction: prediction),
+                            const _ModelDiagnosticsSection(),
                             const SizedBox(height: AppSpacing.lg),
                             DarkButton(
                               label: 'View Detailed Analysis →',
@@ -433,29 +450,15 @@ class _LivePredictionGaugeCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
                 child: Text(
-                  'MODEL 1 PREDICTED LST',
-                  style: AppTextStyles.caption.copyWith(
+                  'Weekly surface temperature',
+                  style: AppTextStyles.sectionTitle.copyWith(
                     fontWeight: FontWeight.w700,
                     color: AppColors.primary,
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              PillBadge(
-                label: anomaly == null
-                    ? 'MODEL 2 UNAVAILABLE'
-                    : anomaly >= 0
-                    ? 'ABOVE-MEAN ANOMALY'
-                    : 'BELOW-MEAN ANOMALY',
-                showDot: true,
-                color: anomaly != null && anomaly >= 0
-                    ? AppColors.heatHigh
-                    : AppColors.mitigation,
               ),
             ],
           ),
@@ -485,7 +488,7 @@ class _LivePredictionGaugeCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      prediction.model1.target ?? 'Model 1 absolute weekly LST',
+                      'Absolute land-surface temperature · Model 1',
                       textAlign: TextAlign.center,
                       style: AppTextStyles.caption.copyWith(
                         fontWeight: FontWeight.w600,
@@ -513,29 +516,8 @@ class _LivePredictionGaugeCard extends StatelessWidget {
                 label: 'Grid point',
                 value: '#${prediction.pointId}',
               ),
-              _GaugeMetricItem(
-                label: 'Persisted',
-                value: prediction.predictionPersisted ? 'Yes' : 'No',
-              ),
             ],
           ),
-          if (prediction.warnings.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.md),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              decoration: BoxDecoration(
-                color: AppColors.accent.withValues(alpha: 0.08),
-                borderRadius: AppSpacing.roundedSm,
-                border: Border.all(
-                  color: AppColors.accent.withValues(alpha: 0.25),
-                ),
-              ),
-              child: Text(
-                prediction.warnings.join(' '),
-                style: AppTextStyles.caption.copyWith(color: AppColors.primary),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -561,132 +543,24 @@ class _LivePredictionContext extends StatelessWidget {
             children: [
               _ContextRow(
                 icon: Icons.location_city_rounded,
-                label: 'Grid point',
+                label: 'Location',
                 title: 'Grid #${prediction.pointId} · Kota Malang',
-                subtitle:
-                    prediction.latitude == null || prediction.longitude == null
-                    ? 'No coordinate returned'
-                    : '${prediction.latitude!.toStringAsFixed(5)}, '
-                          '${prediction.longitude!.toStringAsFixed(5)}',
+                subtitle: 'Selected grid point in the Kota Malang study area.',
               ),
               const Divider(color: AppColors.border, height: AppSpacing.lg),
               _ContextRow(
                 icon: Icons.calendar_today_rounded,
-                label: 'Target week (Monday)',
+                label: 'Target week',
                 title: week == null
                     ? 'Not available'
                     : '${week.day.toString().padLeft(2, '0')}/${week.month.toString().padLeft(2, '0')}/${week.year}',
-                subtitle: 'This is a hindcast on archived weekly features.',
-              ),
-              const Divider(color: AppColors.border, height: AppSpacing.lg),
-              _ContextRow(
-                icon: Icons.storage_rounded,
-                label: 'Source table',
-                title: prediction.model1.sourceTable ?? 'Not reported',
-                subtitle:
-                    'Model version: '
-                    '${prediction.model1.modelVersion ?? 'not reported'}',
+                subtitle: 'Historical weekly reconstruction.',
               ),
             ],
           ),
         ),
       ],
     );
-  }
-}
-
-class _LiveModelDiagnostics extends StatelessWidget {
-  const _LiveModelDiagnostics({required this.prediction});
-
-  final ApiPrediction prediction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SectionTitle(title: 'Model Diagnostics'),
-        const SizedBox(height: AppSpacing.xs),
-        InfoCard(
-          padding: AppSpacing.cardPaddingAll,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Model Architecture', style: AppTextStyles.caption),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Model 1: ${prediction.model1.modelVersion ?? 'not reported'} · '
-                'Model 2: ${prediction.model2.modelVersion ?? 'not reported'}',
-                style: AppTextStyles.bodyLarge.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Bundle status: '
-                'Model 1 ${prediction.model1.modelVersion != null ? 'Loaded' : 'Not loaded'} · '
-                'Model 2 ${prediction.model2.modelVersion != null ? 'Loaded' : 'Not loaded'}.',
-                style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              if (prediction.warnings.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.xs),
-                ...prediction.warnings.map(
-                  (warning) => Text(
-                    '• $warning',
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: _DiagnosticMetricBox(
-                      label: 'Model 1 (LST)',
-                      value: _predictionStatusLabel(prediction.model1),
-                      status: prediction.model1.modelVersion != null
-                          ? 'Bundle: Loaded · ${prediction.model1.unit ?? '°C'}'
-                          : 'Bundle: Not loaded',
-                      statusColor: prediction.model1.isAvailable
-                          ? AppColors.mitigation
-                          : AppColors.heatHigh,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: _DiagnosticMetricBox(
-                      label: 'Model 2 (Anomaly)',
-                      value: _predictionStatusLabel(prediction.model2),
-                      status: prediction.model2.modelVersion != null
-                          ? 'Bundle: Loaded · ${prediction.model2.unit ?? '°C'}'
-                          : 'Bundle: Not loaded',
-                      statusColor: prediction.model2.isAvailable
-                          ? AppColors.accent
-                          : AppColors.heatHigh,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  String _predictionStatusLabel(ApiModelOutput model) {
-    final normalizedStatus = model.status.toLowerCase();
-    if (normalizedStatus.contains('skip')) {
-      return 'Skipped';
-    }
-    if (model.isAvailable && model.valueC != null && model.valueC!.isFinite) {
-      return 'Prediction available';
-    }
-    return 'Unavailable (${model.status})';
   }
 }
 
@@ -758,22 +632,15 @@ class _SpatioTemporalContextSection extends StatelessWidget {
               _ContextRow(
                 icon: Icons.location_city_rounded,
                 label: 'Location',
-                title: 'Grid not selected',
-                subtitle: 'No verified grid ID or coordinate is available.',
+                title: 'Kota Malang study area',
+                subtitle: 'No grid point or coordinates are available for this sample.',
               ),
               const Divider(color: AppColors.border, height: AppSpacing.lg),
               _ContextRow(
                 icon: Icons.calendar_today_rounded,
                 label: 'Target week',
                 title: 'Not selected',
-                subtitle: 'No archived Monday week was supplied.',
-              ),
-              const Divider(color: AppColors.border, height: AppSpacing.lg),
-              _ContextRow(
-                icon: Icons.access_time_rounded,
-                label: 'Output status',
-                title: 'Unavailable',
-                subtitle: 'No live model result is loaded.',
+                subtitle: 'No historical week was provided.',
               ),
             ],
           ),
@@ -845,81 +712,44 @@ class _ModelDiagnosticsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const statusColor = AppColors.heatMedium;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionTitle(title: 'Model Diagnostics'),
+        const SectionTitle(title: 'Model Diagnostics'),
         const SizedBox(height: AppSpacing.xs),
-        InfoCard(
+        Container(
           padding: AppSpacing.cardPaddingAll,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: AppSpacing.roundedMd,
+            border: Border.all(color: AppColors.border),
+          ),
+          child: const Row(
             children: [
-              Text(
-                'Model Architecture',
-                style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textSecondary,
+              Expanded(
+                child: _DiagnosticLayer(
+                  icon: Icons.thermostat_rounded,
+                  model: 'Model 1',
+                  purpose: 'Absolute LST · °C',
                 ),
               ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Model metadata unavailable',
-                style: AppTextStyles.bodyLarge.copyWith(
-                  fontWeight: FontWeight.w600,
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                child: SizedBox(
+                  height: 44,
+                  child: VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: AppColors.border,
+                  ),
                 ),
               ),
-              const SizedBox(height: AppSpacing.xs),
-              Row(
-                children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: AppSpacing.md,
-                    color: statusColor,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: Text(
-                      'No verified model status or confidence was returned.',
-                      style: AppTextStyles.caption.copyWith(
-                        color: statusColor,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: _DiagnosticMetricBox(
-                      label: 'Model 1',
-                      value: 'Unavailable',
-                      status: 'Not reported',
-                      statusColor: AppColors.mitigation,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: _DiagnosticMetricBox(
-                      label: 'Model 2',
-                      value: 'Unavailable',
-                      status: 'Not reported',
-                      statusColor: AppColors.heatLow,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: _DiagnosticMetricBox(
-                      label: 'Persistence',
-                      value: 'Unknown',
-                      status: 'No API status',
-                      statusColor: AppColors.mitigation,
-                    ),
-                  ),
-                ],
+              Expanded(
+                child: _DiagnosticLayer(
+                  icon: Icons.compare_arrows_rounded,
+                  model: 'Model 2',
+                  purpose: 'Spatial anomaly · °C',
+                ),
               ),
             ],
           ),
@@ -929,55 +759,43 @@ class _ModelDiagnosticsSection extends StatelessWidget {
   }
 }
 
-class _DiagnosticMetricBox extends StatelessWidget {
-  final String label;
-  final String value;
-  final String status;
-  final Color statusColor;
-
-  const _DiagnosticMetricBox({
-    required this.label,
-    required this.value,
-    required this.status,
-    required this.statusColor,
+class _DiagnosticLayer extends StatelessWidget {
+  const _DiagnosticLayer({
+    required this.icon,
+    required this.model,
+    required this.purpose,
   });
+
+  final IconData icon;
+  final String model;
+  final String purpose;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: AppSpacing.roundedSm,
-        border: Border.all(color: AppColors.border, width: 1),
-      ),
-      child: Column(
-        children: [
-          Text(
-            label,
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textSecondary,
-            ),
+    return Row(
+      children: [
+        Icon(icon, size: AppSpacing.md, color: AppColors.accent),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                model,
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              Text(
+                purpose,
+                style: AppTextStyles.body.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            value,
-            style: AppTextStyles.tabular(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            status,
-            style: AppTextStyles.caption.copyWith(
-              color: statusColor,
-              fontWeight: FontWeight.w600,
-              fontSize: 10,
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

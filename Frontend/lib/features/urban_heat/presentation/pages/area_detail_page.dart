@@ -13,6 +13,8 @@ import '../../../../shared/widgets/urban_heat_map.dart';
 import '../../data/repositories/supabase_heatmap_repository.dart';
 import '../../data/repositories/urban_heat_api_repository.dart';
 import '../../data/models/urban_heat_api_models.dart';
+import '../widgets/api_quality_banner.dart';
+import '../widgets/prediction_environmental_indicators.dart';
 import '../../data/services/urban_heat_pdf_report_service.dart';
 
 class AreaDetailPage extends StatefulWidget {
@@ -44,6 +46,7 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
     try {
       final mitigationsResult = await widget.apiRepository!.getMitigations(
         widget.gridId,
+        weekStart: data.prediction.weekStart ?? widget.selectedWeek,
       );
       final savedTarget = await _pdfService.exportAndDownload(
         prediction: data.prediction,
@@ -136,16 +139,20 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                 const SizedBox(height: AppSpacing.lg),
                 const _AreaDetailSpectrumSection(),
                 const SizedBox(height: AppSpacing.lg),
-                const _AreaDetailIndicatorsSection(),
+                const PredictionEnvironmentalIndicators(
+                  latitude: null,
+                  longitude: null,
+                  featureValues: {'ndvi': 0.19, 'ndbi': 0.74},
+                ),
                 const SizedBox(height: AppSpacing.lg),
                 _AreaDetailModelInfoSection(
-                  onTap: () => context.go('/hotspots/area/$gridId/factors'),
+                  onTap: () => context.go('/hotspots/area/$gridId/factors', extra: {'week': widget.selectedWeek}),
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 AuthPrimaryButton(
                   label: 'View Suggested Mitigation Measures',
                   onPressed: () =>
-                      context.go('/hotspots/area/$gridId/mitigation'),
+                      context.go('/hotspots/area/$gridId/mitigation', extra: {'week': widget.selectedWeek}),
                 ),
               ],
             ),
@@ -218,34 +225,19 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                               'for point ID ${widget.gridId}.',
                         ),
                         const SizedBox(height: AppSpacing.lg),
+                        if (prediction.quality != null) ...[
+                          ApiQualityBanner(quality: prediction.quality!),
+                          const SizedBox(height: AppSpacing.lg),
+                        ],
                         _LiveAreaHeroCard(
                           gridId: widget.gridId,
                           prediction: prediction,
                         ),
                         const SizedBox(height: AppSpacing.lg),
-                        Text(
-                          'Environmental Indicators',
-                          style: AppTextStyles.sectionTitle,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        InfoCard(
-                          padding: EdgeInsets.zero,
-                          child: Column(
-                            children: [
-                              for (final feature
-                                  in prediction.model1.features) ...[
-                                _IndicatorRow(
-                                  icon: Icons.eco_rounded,
-                                  title: feature,
-                                  subtitle: 'Model 1 input feature',
-                                  value: prediction.model1.featureValues[feature]
-                                          ?.toStringAsFixed(4) ??
-                                      'Not available',
-                                ),
-                                const _InsetDivider(),
-                              ],
-                            ],
-                          ),
+                        PredictionEnvironmentalIndicators(
+                          latitude: prediction.latitude,
+                          longitude: prediction.longitude,
+                          featureValues: prediction.model1.featureValues,
                         ),
                         const SizedBox(height: AppSpacing.lg),
                         Text(
@@ -281,14 +273,8 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               _ModelInfoRow(
-                                label: 'Model 1 target',
-                                value: prediction.model1.target ?? 'LST (°C)',
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              _ModelInfoRow(
-                                label: 'Model 1 version',
-                                value: prediction.model1.modelVersion ??
-                                    'Not reported',
+                                label: 'Model 1',
+                                value: 'Absolute LST (°C)',
                               ),
                               const SizedBox(height: AppSpacing.sm),
                               _ModelInfoRow(
@@ -303,6 +289,7 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                                 child: InkWell(
                                   onTap: () => context.go(
                                     '/hotspots/area/${widget.gridId}/factors',
+                                    extra: {'week': prediction.weekStart ?? widget.selectedWeek},
                                   ),
                                   child: Text(
                                     'Tap to view feature values →',
@@ -320,6 +307,7 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                           label: 'View Suggested Mitigation Measures',
                           onPressed: () => context.go(
                             '/hotspots/area/${widget.gridId}/mitigation',
+                            extra: {'week': prediction.weekStart ?? widget.selectedWeek},
                           ),
                         ),
                         const SizedBox(height: AppSpacing.sm),
@@ -744,147 +732,6 @@ class _SpectrumLegend extends StatelessWidget {
           maxLines: 1,
         ),
       ],
-    );
-  }
-}
-
-class _AreaDetailIndicatorsSection extends StatelessWidget {
-  const _AreaDetailIndicatorsSection();
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SectionTitle(title: 'Environmental Indicators'),
-        const SizedBox(height: AppSpacing.xs),
-        const InfoCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              _IndicatorRow(
-                icon: Icons.eco_rounded,
-                title: 'NDVI',
-                subtitle: 'Vegetation index',
-                value: '0.19',
-              ),
-              _InsetDivider(),
-              _IndicatorRow(
-                icon: Icons.apartment_rounded,
-                title: 'NDBI',
-                subtitle: 'Built-up index',
-                value: '0.74',
-              ),
-              _InsetDivider(),
-              _IndicatorRow(
-                icon: Icons.layers_rounded,
-                title: 'Land cover',
-                subtitle: 'High density area',
-                value: 'Urban',
-              ),
-              _InsetDivider(),
-              _IndicatorRow(
-                icon: Icons.alt_route_rounded,
-                title: 'Impervious',
-                subtitle: 'Road surface',
-                value: '72%',
-                valueColor: AppColors.accent,
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _IndicatorRow extends StatelessWidget {
-  const _IndicatorRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    this.valueColor = AppColors.primary,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String value;
-  final Color valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: AppSpacing.xl + AppSpacing.xs,
-            height: AppSpacing.xl + AppSpacing.xs,
-            decoration: BoxDecoration(
-              color: AppColors.background,
-              borderRadius: AppSpacing.roundedSm,
-            ),
-            child: Icon(icon, color: AppColors.primary, size: AppSpacing.md),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: AppTextStyles.body.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                  maxLines: 1,
-                ),
-                Text(
-                  subtitle,
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textSecondary,
-                  ),
-                  maxLines: 1,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          SizedBox(
-            width: AppSpacing.xl * 2,
-            child: Text(
-              value,
-              style: AppTextStyles.body.copyWith(
-                fontWeight: FontWeight.w600,
-                color: valueColor,
-              ),
-              textAlign: TextAlign.end,
-              maxLines: 1,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InsetDivider extends StatelessWidget {
-  const _InsetDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.only(
-        left: AppSpacing.md + AppSpacing.xl + AppSpacing.xs + AppSpacing.sm,
-        right: AppSpacing.md,
-      ),
-      child: Divider(height: 1, thickness: 1, color: AppColors.border),
     );
   }
 }
