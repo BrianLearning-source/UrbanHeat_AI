@@ -344,7 +344,7 @@ class _HeatmapPageState extends State<HeatmapPage> with WidgetsBindingObserver {
       (point) => point.pointId == selected.id,
       orElse: () => data.points.first,
     );
-    final missing = data.gridPoints - data.predictedPoints.length;
+    final missingLayer = data.gridPoints - observations.length;
     final mapHeight = (MediaQuery.sizeOf(context).height * 0.48).clamp(
       280.0,
       420.0,
@@ -465,8 +465,8 @@ class _HeatmapPageState extends State<HeatmapPage> with WidgetsBindingObserver {
                 ? 'Model 2 spatial anomaly (°C), independent layer'
                 : 'Model 1 predicted LST (°C)',
             surfaceDescription: isAnomaly
-                ? 'Estimated anomaly surface from Model 2 grid outputs; values are relative to the city weekly mean, not absolute temperature.'
-                : 'Estimated LST surface from Model 1 grid outputs; values are model predictions, not observations.',
+                ? 'Estimated from Model 2 grid outputs; relative to the city weekly mean.'
+                : 'Estimated from Model 1 grid outputs; predictions, not observations.',
             selectedLocationInfo: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -494,27 +494,25 @@ class _HeatmapPageState extends State<HeatmapPage> with WidgetsBindingObserver {
                       _observationDetail('Target week', _formatApiDate(week)),
                       _observationDetail(
                         'Model 1 LST',
-                        apiPoint.predictedLstC?.toStringAsFixed(2) ??
-                            'Not available (${apiPoint.lstStatus})',
+                        apiPoint.predictedLstC == null
+                            ? 'Not available'
+                            : '${apiPoint.predictedLstC!.toStringAsFixed(2)} °C',
                       ),
-                      _observationDetail(
-                        'Model 2 anomaly',
-                        apiPoint.predictedAnomalyC?.toStringAsFixed(2) ??
-                            'Not available (${apiPoint.anomalyStatus})',
-                      ),
-                      _observationDetail(
-                        'Historical observed LST',
-                        apiPoint.observedLstC?.toStringAsFixed(2) ??
-                            'Not available',
-                      ),
+                      if (apiPoint.predictedAnomalyC != null)
+                        _observationDetail(
+                          'Model 2 anomaly',
+                          '${apiPoint.predictedAnomalyC! >= 0 ? '+' : ''}'
+                              '${apiPoint.predictedAnomalyC!.toStringAsFixed(2)} °C',
+                        ),
+                      if (apiPoint.observedLstC != null)
+                        _observationDetail(
+                          'Historical observed LST',
+                          '${apiPoint.observedLstC!.toStringAsFixed(2)} °C',
+                        ),
                       _observationDetail(
                         'Coordinates',
                         '${apiPoint.latitude.toStringAsFixed(5)}, '
                             '${apiPoint.longitude.toStringAsFixed(5)}',
-                      ),
-                      _observationDetail(
-                        'Record type',
-                        'Model prediction; observed LST shown separately when available',
                       ),
                     ],
                   ),
@@ -522,15 +520,16 @@ class _HeatmapPageState extends State<HeatmapPage> with WidgetsBindingObserver {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Data status: ${observations.length} of ${data.gridPoints} grid points '
-            'have a value for the selected layer; $missing have no output for at '
-            'least one model and are not filled with estimates. ${data.warnings.join(' ')}',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textSecondary,
+          if (missingLayer > 0) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              '${observations.length} of ${data.gridPoints} grid points have a '
+              'value for this layer; missing values are not estimated.',
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.textSecondary,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
