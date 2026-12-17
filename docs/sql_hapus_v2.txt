@@ -1,0 +1,24 @@
+-- Hapus HANYA baris v2 dari kedua tabel prediksi.
+-- Jalankan di Supabase -> SQL Editor SETELAH:
+--   1. CSV v1 (per kecamatan & per titik) sudah selesai dan diunduh,
+--   2. selisih v1 vs v2 untuk 2026-12-21 sudah dicek (v1 sekitar +0.4-0.5 C),
+--   3. arsip v2 sudah aman (file v2 tetap di Drive).
+-- Ini tidak menyentuh malang_climate_pilot atau urban_heat_data.
+
+delete from public.weekly_lst_prediction
+where model_version = 'v2';
+
+delete from public.weekly_lst_prediction_point
+where model_version = 'v2';
+
+-- Cek cepat setelah hapus: harus 0 baris v2 di kedua tabel.
+select 'weekly_lst_prediction' as table_name,
+       model_version, count(*) as rows
+from public.weekly_lst_prediction
+group by model_version
+union all
+select 'weekly_lst_prediction_point' as table_name,
+       model_version, count(*) as rows
+from public.weekly_lst_prediction_point
+group by model_version
+order by 1, 2;

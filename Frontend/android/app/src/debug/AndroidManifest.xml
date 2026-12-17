@@ -4,4 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Local testing uses an http:// backend (adb reverse or LAN IP). -->
+    <application android:usesCleartextTraffic="true" />
 </manifest>

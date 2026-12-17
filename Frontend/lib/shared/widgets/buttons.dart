@@ -83,7 +83,7 @@ class GradientButton extends StatelessWidget {
 
 class DarkButton extends StatelessWidget {
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final IconData? icon;
   final IconData? trailingIcon;
   final bool isFullWidth;
@@ -103,8 +103,10 @@ class DarkButton extends StatelessWidget {
       color: Colors.transparent,
       borderRadius: AppSpacing.roundedMd,
       child: Ink(
-        decoration: const BoxDecoration(
-          color: AppColors.primary,
+        decoration: BoxDecoration(
+          color: onPressed == null
+              ? AppColors.primary.withValues(alpha: 0.5)
+              : AppColors.primary,
           borderRadius: AppSpacing.roundedMd,
         ),
         child: InkWell(

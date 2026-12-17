@@ -1,0 +1,3 @@
+experiment,train_rows,test_rows,MAE,RMSE,R2
+Train 1 - Location + Time,11192,4193,1.8412,2.3913,-0.3524
+Train 2 - Location + Time + NDVI + NDBI,11192,4193,1.6423,2.1923,-0.1367

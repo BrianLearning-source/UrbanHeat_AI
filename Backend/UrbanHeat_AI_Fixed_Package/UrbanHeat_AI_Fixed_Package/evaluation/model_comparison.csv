@@ -1,0 +1,5 @@
+model,target,MAE_C,RMSE_C,R2,n,role
+Model 1 ExtraTrees (absolute LST),LST actual (°C),0.8459623224036287,1.0645551279997534,0.6923634051632082,2518,Primary LST prediction
+Model 2 HistGradientBoosting (anomaly),Spatial anomaly (°C),0.6500024502100014,0.8421464978664274,0.6073847296643983,2518,Separate spatial anomaly layer
+Model 2 zero-anomaly baseline,Spatial anomaly (°C),1.0774815190853226,1.3440148072468345,0.0,2518,Reference baseline
+Experimental hybrid (not selected),LST actual (°C),0.915035951722648,1.142567349272235,0.6456231842690409,2518,Rejected; worse than Model 1 alone

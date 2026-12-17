@@ -1,0 +1,96 @@
+{
+  "evaluation_protocol": {
+    "common_training_start": "2025-03-03",
+    "training_end": "2026-04-27",
+    "holdout_start": "2026-05-04",
+    "holdout_end": "2026-09-28",
+    "temporal_split": "chronological by Monday week_start; no random row split",
+    "common_holdout_weeks": 22,
+    "matched_point_week_rows": 2518,
+    "region": "Kota Malang",
+    "grid_points": 116,
+    "week_definition": "Monday through Sunday",
+    "quality_rule_model2": "At least 2 non-imputed LST observations per point-week; only complete 7-day weeks."
+  },
+  "model1_extratrees_lst": {
+    "n": 2518,
+    "MAE_C": 0.8459623224036287,
+    "RMSE_C": 1.0645551279997534,
+    "R2": 0.6923634051632082,
+    "bias_C": 0.10888835236433003,
+    "offset_c_applied": 0.5631954905374161,
+    "features": [
+      "latitude",
+      "longitude",
+      "ndvi",
+      "ndbi",
+      "aqua_share",
+      "doy_sin",
+      "doy_cos"
+    ],
+    "training_rows": 4758,
+    "evaluation_target": "actual weekly LST (lst_weekly_real)"
+  },
+  "model2_hgb_spatial_anomaly": {
+    "n": 2518,
+    "MAE_C": 0.6500024502100014,
+    "RMSE_C": 0.8421464978664274,
+    "R2": 0.6073847296643983,
+    "bias_C": 0.10453898569460479,
+    "zero_anomaly_baseline": {
+      "n": 2518,
+      "MAE_C": 1.0774815190853226,
+      "RMSE_C": 1.3440148072468345,
+      "R2": 0.0,
+      "bias_C": -2.2574828777127885e-16
+    },
+    "training_rows": 3171,
+    "features": [
+      "longitude",
+      "latitude",
+      "ndvi",
+      "ndbi",
+      "ndvi_ndbi_diff",
+      "ndvi_x_ndbi",
+      "T2M_MAX",
+      "ALLSKY_SFC_SW_DWN",
+      "RH2M",
+      "rad_rh_ratio",
+      "chirps_precip",
+      "precip_lag_3d",
+      "precip_lag_7d",
+      "days_from_cny",
+      "cny_sin",
+      "cny_cos",
+      "lunar_day",
+      "day_of_year",
+      "doy_sin",
+      "doy_cos",
+      "ndvi_imputed_share",
+      "ndbi_imputed_share"
+    ],
+    "evaluation_target": "actual weekly spatial anomaly in °C"
+  },
+  "experimental_hybrid_not_selected": {
+    "n": 2518,
+    "MAE_C": 0.915035951722648,
+    "RMSE_C": 1.142567349272235,
+    "R2": 0.6456231842690409,
+    "bias_C": 0.10888835236432978,
+    "method": "Model 1 predicted city mean + centered Model 2 anomaly",
+    "decision": "Not selected: holdout MAE is worse than Model 1 alone."
+  },
+  "model2_ridge_baseline_diagnostic_only": {
+    "n": 22,
+    "MAE_C": 1.2799790943781717,
+    "RMSE_C": 1.4879728402424637,
+    "R2": -0.18111209787802385,
+    "bias_C": 1.1482892804640388
+  },
+  "interpretation": [
+    "Model 1 is selected as the primary absolute LST predictor.",
+    "Model 2 HGB is retained as a separate spatial anomaly layer.",
+    "Model 2 Ridge city baseline is not selected for production absolute LST because its holdout city-mean MAE is high.",
+    "The two models are not averaged and Model 2 anomaly is not added to Model 1 LST."
+  ]
+}

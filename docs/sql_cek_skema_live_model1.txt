@@ -1,0 +1,65 @@
+-- Cek skema live UrbanHeat AI — READ-ONLY.
+-- Jalankan di Supabase SQL Editor sebelum menjalankan importer skrip.
+-- Tidak mengubah tabel, baris, policy, atau data apa pun.
+
+-- 1. Kolom, tipe, nullable, default tabel arsip Model 1.
+select
+    column_name,
+    data_type,
+    is_nullable,
+    column_default
+from information_schema.columns
+where table_schema = 'public'
+  and table_name = 'urban_heat_ml_weekly_model1_v1_fixed'
+order by ordinal_position;
+
+-- 2. Constraint (primary key, check split, foreign key, dll).
+select
+    conname,
+    contype,
+    pg_get_constraintdef(oid) as definition
+from pg_constraint
+where conrelid = 'public.urban_heat_ml_weekly_model1_v1_fixed'::regclass
+order by conname;
+
+-- 3. Ringkasan baris minggu 2026-11-02 di kedua tabel weekly (untuk pembanding
+--    sebelum/sesudah hitung ulang; read-only).
+select
+    'weekly_lst_prediction_point' as table_name,
+    count(*) as rows,
+    count(*) filter (where predicted_lst_c is not null) as with_prediction,
+    min(model_version) as min_version,
+    max(model_version) as max_version
+from public.weekly_lst_prediction_point
+where week_start = '2026-11-02'
+union all
+select
+    'weekly_lst_prediction' as table_name,
+    count(*) as rows,
+    count(*) filter (where predicted_lst_c is not null) as with_prediction,
+    min(model_version) as min_version,
+    max(model_version) as max_version
+from public.weekly_lst_prediction
+where week_start = '2026-11-02';
+
+-- 4. Nilai 2026-11-02 di weekly point (sebelum/sesudah), 116 titik.
+select
+    point_id,
+    kecamatan,
+    predicted_lst_c,
+    model_version,
+    ndvi,
+    ndbi
+from public.weekly_lst_prediction_point
+where week_start = '2026-11-02'
+order by point_id;
+
+-- 5. Nilai 2026-11-02 di weekly kecamatan (5 baris).
+select
+    kecamatan,
+    n_points,
+    predicted_lst_c,
+    model_version
+from public.weekly_lst_prediction
+where week_start = '2026-11-02'
+order by kecamatan;
