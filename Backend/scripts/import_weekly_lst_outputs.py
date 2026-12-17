@@ -42,16 +42,23 @@ POINT_COLUMNS = [
     "predicted_lst_c",
     "model_version",
 ]
+POINT_OPTIONAL_COLUMNS = ["ndvi", "ndbi"]
 DISTRICT_KEYS = ["kecamatan", "week_start"]
 POINT_KEYS = ["point_id", "week_start"]
 
 
-def _load(frame: pd.DataFrame, columns: list[str], keys: list[str]) -> pd.DataFrame:
+def _load(
+    frame: pd.DataFrame,
+    columns: list[str],
+    keys: list[str],
+    optional: list[str] = (),
+) -> pd.DataFrame:
     missing = [column for column in columns if column not in frame.columns]
     if missing:
         raise SystemExit(f"CSV is missing columns: {', '.join(missing)}")
 
-    frame = frame[columns].copy()
+    selected = list(columns) + [c for c in optional if c in frame.columns]
+    frame = frame[selected].copy()
     frame["week_start"] = pd.to_datetime(frame["week_start"], errors="coerce")
     if frame["week_start"].isna().any():
         raise SystemExit("week_start contains unparsable dates.")
@@ -70,7 +77,7 @@ def _load(frame: pd.DataFrame, columns: list[str], keys: list[str]) -> pd.DataFr
         frame[column] = parsed.astype(int)
 
     text_columns = {"kecamatan", "week_start", "model_version", *int_columns}
-    for column in columns:
+    for column in selected:
         if column in text_columns:
             continue
         frame[column] = pd.to_numeric(frame[column], errors="coerce")
@@ -120,7 +127,12 @@ def main() -> None:
     point_csv = args.directory / "prediksi_per_titik.csv"
 
     district = _load(pd.read_csv(district_csv), DISTRICT_COLUMNS, DISTRICT_KEYS)
-    point = _load(pd.read_csv(point_csv), POINT_COLUMNS, POINT_KEYS)
+    point = _load(
+        pd.read_csv(point_csv),
+        POINT_COLUMNS,
+        POINT_KEYS,
+        optional=POINT_OPTIONAL_COLUMNS,
+    )
 
     weeks = sorted(set(district["week_start"]) | set(point["week_start"]))
     print(

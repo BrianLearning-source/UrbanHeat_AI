@@ -257,15 +257,24 @@ class SupabaseRepository:
         filters: dict[str, Any] = {"week_start": week}
         if point_id is not None:
             filters["point_id"] = point_id
-        return self._select_all(
-            WEEKLY_LST_POINT_TABLE,
-            columns=(
-                "point_id,kecamatan,week_start,latitude,longitude,"
-                "predicted_lst_c,model_version"
-            ),
-            filters=filters,
-            order_by="point_id",
+        base_columns = (
+            "point_id,kecamatan,week_start,latitude,longitude,"
+            "predicted_lst_c,model_version"
         )
+        try:
+            return self._select_all(
+                WEEKLY_LST_POINT_TABLE,
+                columns=f"{base_columns},ndvi,ndbi",
+                filters=filters,
+                order_by="point_id",
+            )
+        except RepositoryError:
+            return self._select_all(
+                WEEKLY_LST_POINT_TABLE,
+                columns=base_columns,
+                filters=filters,
+                order_by="point_id",
+            )
 
     def list_weekly_lst_point_weeks(self) -> list[str]:
         rows = self._select_all(
