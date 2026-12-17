@@ -31,6 +31,9 @@ class UrbanHeatPdfReportService {
         '${_formatDate(now)} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')} UTC';
     final latText = prediction.latitude?.toStringAsFixed(5) ?? 'Not available';
     final lonText = prediction.longitude?.toStringAsFixed(5) ?? 'Not available';
+    final isForecast =
+        prediction.weekStart != null &&
+        prediction.weekStart!.isAfter(DateTime.now());
 
     pdf.addPage(
       pw.MultiPage(
@@ -349,12 +352,11 @@ class UrbanHeatPdfReportService {
             }),
           pw.SizedBox(height: 14),
 
-          // 8. Data Limitations and Disclaimer
-          _sectionHeading('7. Data Limitations and Disclaimer'),
+          // 8. Weekly prediction notes
+          _sectionHeading('7. Notes'),
           pw.Text(
-            '- Hindcast vs Forecast: Predictions are hindcast-style reconstructions computed from archived weekly satellite and meteorological features for the target week, not future weather forecasts.\n'
-            '- Observations vs Predictions: Stored observations (urban_heat_observations) represent historical records and are kept strictly separate from ML model outputs.\n'
-            '- Missing Data: Grid points lacking required input features are reported as unavailable and are never filled with synthetic estimates.',
+            '- Weekly prediction: ${isForecast ? 'target week $weekText is a forecast from the latest available NDVI/NDBI features and calendar inputs' : 'target week $weekText is a hindcast reconstruction from archived weekly features'}; no weather forecast inputs are used.\n'
+            '- Historical observations (malang_climate_pilot.lst) are kept separate from model outputs; missing values are not estimated.',
             style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800),
           ),
         ],

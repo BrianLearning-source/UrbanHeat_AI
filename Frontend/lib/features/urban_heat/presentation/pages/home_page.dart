@@ -457,7 +457,7 @@ class _HeroOutlookCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Historical weekly hindcast of Model 1 surface temperature across Kota Malang.',
+            'Weekly forecast of Model 1 surface temperature across Kota Malang.',
             style: AppTextStyles.body.copyWith(
               color: AppColors.surface.withValues(alpha: 0.8),
             ),
@@ -1061,9 +1061,7 @@ class _LatestObservationCardState extends State<_LatestObservationCard>
       if (!mounted) return;
       if (point == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('No selected hindcast point is available.'),
-          ),
+          const SnackBar(content: Text('No selected grid point is available.')),
         );
         return;
       }
@@ -1074,9 +1072,7 @@ class _LatestObservationCardState extends State<_LatestObservationCard>
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No selected hindcast point is available.'),
-        ),
+        const SnackBar(content: Text('No selected grid point is available.')),
       );
     }
   }
@@ -1087,7 +1083,7 @@ class _LatestObservationCardState extends State<_LatestObservationCard>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SectionTitle(
-          title: 'Latest Hindcast Grid',
+          title: 'Latest Forecast Grid',
           action: InkWell(
             onTap: _openSelectedPoint,
             borderRadius: AppSpacing.roundedSm,
@@ -1142,7 +1138,7 @@ class _LatestObservationCardState extends State<_LatestObservationCard>
                     child: Text(
                       widget.apiRepository == null
                           ? 'Model output not connected'
-                          : 'Model 1 LST · hindcast',
+                          : 'Model 1 LST · forecast',
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.textSecondary,
                       ),
@@ -1182,7 +1178,7 @@ class _LatestObservationCardState extends State<_LatestObservationCard>
                         height: 140,
                         child: Center(
                           child: Text(
-                            'No hindcast grid available.',
+                            'No forecast grid available.',
                             style: AppTextStyles.caption,
                           ),
                         ),
@@ -1216,7 +1212,7 @@ class _LatestObservationCardState extends State<_LatestObservationCard>
                     );
                     return UrbanHeatMap(
                       key: ValueKey(
-                        'latest-hindcast-${point.pointId}-'
+                        'latest-grid-${point.pointId}-'
                         '${hasNearest ? 'nearest' : 'city'}',
                       ),
                       height: 140,
@@ -1242,7 +1238,7 @@ class _LatestObservationCardState extends State<_LatestObservationCard>
                           value: point.predictedLstC,
                         ),
                       ],
-                      emptyMessage: 'No valid hindcast grid is available.',
+                      emptyMessage: 'No valid forecast grid is available.',
                     );
                   },
                 ),

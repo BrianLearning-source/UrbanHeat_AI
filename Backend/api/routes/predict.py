@@ -51,8 +51,8 @@ def predict(
     week = request.week_start.isoformat()
     fallback = settings.aqua_share_fallback
     warnings: list[str] = [
-        "Feature rows are archived weekly values for the target week; this is a "
-        "hindcast-style reconstruction, not a forecast without weather inputs."
+        "Weekly prediction uses the latest archived NDVI/NDBI features and "
+        "calendar inputs; no weather forecast inputs are used."
     ]
     if fallback is not None:
         warnings.append(

@@ -336,8 +336,10 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                 ),
               ),
             ),
-            const PillBadge(
-              label: 'Model output · hindcast',
+            PillBadge(
+              label: _isForecastWeek(_argWeek())
+                  ? 'Model output · forecast'
+                  : 'Model output · hindcast',
               showDot: true,
               color: AppColors.accent,
             ),
@@ -356,6 +358,9 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
   }
 
   DateTime? _argWeek() => widget.predictionArgs?['week'] as DateTime?;
+
+  bool _isForecastWeek(DateTime? week) =>
+      week != null && week.isAfter(DateTime.now());
 
   String _formatApiDate(DateTime? value) {
     if (value == null) return 'to be loaded';
@@ -581,7 +586,9 @@ class _LivePredictionContext extends StatelessWidget {
                 title: week == null
                     ? 'Not available'
                     : '${week.day.toString().padLeft(2, '0')}/${week.month.toString().padLeft(2, '0')}/${week.year}',
-                subtitle: 'This is a hindcast on archived weekly features.',
+                subtitle: week != null && week.isAfter(DateTime.now())
+                    ? 'Forecast from archived weekly features.'
+                    : 'Hindcast reconstruction from archived weekly features.',
               ),
             ],
           ),
