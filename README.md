@@ -134,7 +134,6 @@ UrbanHeat_AI/
 ├── ML1/                         Exploration notebooks and datasets (early LST modelling)
 ├── ML2/                         Exploration datasets (grid, LST, precipitation, road density)
 ├── Document/                    PBL proposal, UTS, and QA audit documents (PDF)
-├── docs/                        Integration audit, verification notes, SQL helpers
 ├── supabase/                    Migrations and Supabase CLI configuration
 └── README.md
 ```
@@ -388,23 +387,6 @@ Read these before using predictions in reports or decisions:
 - **The offset was inherited.** `offset_c = 0.5631954905374161` was carried over from the previous model package; it was not tuned on the holdout. Do not retune model inputs or offsets to improve reported metrics without a documented evaluation.
 - **The two model layers are separate.** Model 1 LST and Model 2 anomaly are displayed separately and are never averaged or added.
 - **Satellite LST is not air temperature.** It is not a human heat index or a health-risk diagnosis.
-
----
-
-## Documentation
-
-| Document | Contents |
-| --- | --- |
-| [Backend/docs/DEPLOYMENT_AND_MIGRATIONS.md](Backend/docs/DEPLOYMENT_AND_MIGRATIONS.md) | Migration status, dataset-version activation, environment checklist |
-| [Backend/UrbanHeat_AI_Fixed_Package/UrbanHeat_AI_Fixed_Package/README.md](Backend/UrbanHeat_AI_Fixed_Package/UrbanHeat_AI_Fixed_Package/README.md) | Model package decisions, evaluation, data alignment, limitations |
-| [Backend/ml/README.md](Backend/ml/README.md) | Experimental training/evaluation utilities and dataset validation |
-| [Frontend/README.md](Frontend/README.md) | Flutter setup and Supabase auth configuration |
-| [docs/Audit_Integrasi_Weekly_LST_Prediction.md](docs/Audit_Integrasi_Weekly_LST_Prediction.md) | Read-only integration audit of weekly LST sources and endpoints |
-| [docs/Catatan_Flow_Prediksi_untuk_Kookie.md](docs/Catatan_Flow_Prediksi_untuk_Kookie.md) | Prediction flow notes |
-| [docs/Hasil_Verifikasi_20261217.md](docs/Hasil_Verifikasi_20261217.md) | Verification results, out-of-time evaluation, database checks |
-| [docs/Permintaan_Konfirmasi_untuk_Kookie.md](docs/Permintaan_Konfirmasi_untuk_Kookie.md) | Open questions and confirmations for the data owner |
-| `docs/cek_*.txt`, `docs/sql_*.txt`, `docs/cell2_update_mingguan.txt` | Verification transcripts and SQL helpers |
-| `Document/` | PBL proposal, UTS, and QA audit documents (PDF) |
 
 ---
 
