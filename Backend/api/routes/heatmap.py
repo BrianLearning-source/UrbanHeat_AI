@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..config import settings
 from ..dependencies import get_model_bundles, get_repository
-from ..models_loader import predict_layer
+from ..models_loader import predict_layer, weekly_feature_frame
 from ..repositories.supabase import MODEL1_TABLE, MODEL2_TABLE, RepositoryError
 from ..schemas import HeatmapLayerStatus, HeatmapPoint, HeatmapResponse
 
@@ -76,10 +76,13 @@ def _finite_int(value: object) -> int | None:
         return None
 
 
-def _v2_heatmap(
-    repository, target_week: Date, requested: list[str]
+def _weekly_heatmap(
+    repository,
+    target_week: Date,
+    requested: list[str],
+    bundles: dict[str, dict],
 ) -> HeatmapResponse | None:
-    """Return v2 weekly point predictions when the week exists in the v2 table."""
+    """Return weekly point rows, computed with Model 1 v1 when features exist."""
     try:
         rows = repository.fetch_weekly_lst_points(target_week.isoformat())
     except (RepositoryError, AttributeError):
@@ -87,12 +90,49 @@ def _v2_heatmap(
     if not rows:
         return None
 
+    computed: dict[int, float] = {}
+    if "model1" in requested:
+        frames: list[pd.DataFrame] = []
+        point_ids: list[int] = []
+        for row in rows:
+            point_id = _finite_int(row.get("point_id"))
+            if point_id is None:
+                continue
+            frame, _ = weekly_feature_frame(row, target_week.isoformat())
+            if frame is None:
+                continue
+            frame.insert(0, "week_start", target_week.isoformat())
+            frame.insert(0, "point_id", point_id)
+            frames.append(frame)
+            point_ids.append(point_id)
+        if frames:
+            try:
+                predicted, _ = predict_layer(
+                    pd.concat(frames, ignore_index=True),
+                    bundles,
+                    "model1",
+                    aqua_share_fallback=settings.aqua_share_fallback,
+                )
+                for point_id, value in zip(point_ids, predicted.to_numpy()):
+                    number = _finite(value)
+                    if number is not None:
+                        computed[point_id] = number
+            except Exception:
+                computed = {}
+
+    bundle_version = str(
+        bundles.get("model1", {}).get("model_version")
+        or "urbanheat_extratrees_lst_v1_fixed"
+    )
     points: list[HeatmapPoint] = []
     for row in rows:
         point_id = _finite_int(row.get("point_id"))
         latitude = _finite(row.get("latitude"))
         longitude = _finite(row.get("longitude"))
-        value = _finite(row.get("predicted_lst_c"))
+        stored = _finite(row.get("predicted_lst_c"))
+        value = computed.get(point_id) if point_id is not None else None
+        if value is None:
+            value = stored
         if (
             point_id is None
             or latitude is None
@@ -112,20 +152,16 @@ def _v2_heatmap(
                 ),
                 anomaly_status="not_available",
                 observed_lst_c=None,
-                model_version=str(row.get("model_version") or "v2"),
+                model_version=(
+                    bundle_version
+                    if point_id in computed
+                    else str(row.get("model_version") or bundle_version)
+                ),
             )
         )
     if not points:
         return None
     points.sort(key=lambda item: item.point_id)
-    versions = sorted(
-        {
-            str(row.get("model_version"))
-            for row in rows
-            if row.get("model_version") not in (None, "")
-        }
-    )
-    version_text = ", ".join(versions) or "v2"
 
     layers: dict[str, HeatmapLayerStatus] = {}
     if "model1" in requested:
@@ -134,7 +170,10 @@ def _v2_heatmap(
             week_column="week_start",
             available_points=len(points),
             missing_points=0,
-            notes=[f"v2 weekly point predictions ({version_text})."],
+            notes=[
+                f"{len(computed)}/{len(points)} points computed with Model 1 "
+                "v1 from stored ndvi/ndbi; the rest use stored values."
+            ],
         )
     if "model2" in requested:
         layers["model2"] = HeatmapLayerStatus(
@@ -143,10 +182,9 @@ def _v2_heatmap(
             available_points=0,
             missing_points=len(points),
             notes=[
-                "Model 2 anomaly is not available for v2 weekly point predictions."
+                "Model 2 anomaly is not available for weekly point predictions."
             ],
         )
-
     return HeatmapResponse(
         week=target_week,
         weekday=target_week.strftime("%A"),
@@ -156,11 +194,11 @@ def _v2_heatmap(
         points=points,
         layers=layers,
         warnings=[
-            "This week uses weekly_lst_prediction_point (model_version "
-            f"{version_text}); Model 1 is available, Model 2 anomaly is "
-            "not available."
+            "This week uses weekly_lst_prediction_point: Model 1 v1 is "
+            "computed from stored ndvi/ndbi when available; Model 2 anomaly "
+            "is not available."
         ],
-        model_versions=versions,
+        model_versions=[bundle_version],
     )
 
 
@@ -177,7 +215,7 @@ def get_heatmap(
     fallback = settings.aqua_share_fallback
     warnings: list[str] = []
 
-    v2_response = _v2_heatmap(repository, target_week, requested)
+    v2_response = _weekly_heatmap(repository, target_week, requested, bundles)
     if v2_response is not None:
         return v2_response
 

@@ -72,6 +72,16 @@ class PredictRequest(BaseModel):
         return value
 
 
+class ShapFactor(BaseModel):
+    feature: str
+    title: str
+    value: float | None = None
+    contribution_celsius: float
+    percentage: int
+    direction: str
+    impact_label: str
+
+
 class ModelOutput(BaseModel):
     status: str
     model_version: str | None = None
@@ -81,6 +91,9 @@ class ModelOutput(BaseModel):
     source_table: str | None = None
     features: list[str] = Field(default_factory=list)
     feature_values: dict[str, object] = Field(default_factory=dict)
+    shap_factors: list[ShapFactor] = Field(default_factory=list)
+    shap_base_value_c: float | None = None
+    shap_notes: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 

@@ -8,7 +8,12 @@ from fastapi import APIRouter, Depends
 
 from ..config import settings
 from ..dependencies import get_model_bundles, get_repository
-from ..models_loader import predict_layer
+from ..models_loader import (
+    explain_model1,
+    explain_weekly,
+    predict_layer,
+    weekly_feature_frame,
+)
 from ..repositories.supabase import MODEL1_TABLE, MODEL2_TABLE, RepositoryError
 from ..schemas import ModelOutput, PredictRequest, PredictResponse
 
@@ -144,6 +149,12 @@ def predict(
             warnings.append(f"{name}: inference failed: {type(exc).__name__}: {exc}")
             continue
 
+        shap_factors: list[dict[str, object]] = []
+        shap_base: float | None = None
+        shap_notes: list[str] = []
+        if name == "model1":
+            shap_factors, shap_base, shap_notes = explain_model1(frame, bundles)
+
         outputs[name] = ModelOutput(
             status="available",
             model_version=bundle.get("model_version"),
@@ -153,6 +164,9 @@ def predict(
             source_table=TABLES[name],
             features=features,
             feature_values=_feature_values(frame.iloc[0], features),
+            shap_factors=shap_factors,
+            shap_base_value_c=shap_base,
+            shap_notes=shap_notes,
             notes=notes,
         )
 
@@ -164,46 +178,91 @@ def predict(
 
     if outputs["model1"].status != "available":
         try:
-            v2_rows = repository.fetch_weekly_lst_points(week, point_id)
+            weekly_rows = repository.fetch_weekly_lst_points(week, point_id)
         except (RepositoryError, AttributeError):
-            v2_rows = []
-        v2_row = v2_rows[0] if v2_rows else None
-        v2_value = _finite(v2_row.get("predicted_lst_c")) if v2_row else None
-        if v2_row is not None and v2_value is not None:
-            version = str(v2_row.get("model_version") or "v2")
-            if latitude is None:
-                latitude = _finite(v2_row.get("latitude"))
-            if longitude is None:
-                longitude = _finite(v2_row.get("longitude"))
-            outputs["model1"] = ModelOutput(
-                status="available",
-                model_version=version,
-                target="weekly_lst_prediction_point.predicted_lst_c",
-                unit="degree_Celsius",
-                value_c=v2_value,
-                source_table="weekly_lst_prediction_point",
-                features=[],
-                feature_values={},
-                notes=[
-                    "v2 weekly point prediction; feature values are not stored "
-                    "in weekly_lst_prediction_point.",
-                ],
-            )
-            outputs["model2"] = ModelOutput(
-                status="not_available",
-                model_version=None,
-                target="spatial_anomaly_c",
-                unit="degree_Celsius",
-                source_table="weekly_lst_prediction_point",
-                features=[],
-                notes=[
-                    "Model 2 anomaly is not available for v2 weekly point predictions."
-                ],
-            )
-            warnings.append(
-                "This point/week uses weekly_lst_prediction_point "
-                f"(model_version {version}); Model 2 anomaly is not available."
-            )
+            weekly_rows = []
+        weekly_row = weekly_rows[0] if weekly_rows else None
+        if weekly_row is not None:
+            stored_value = _finite(weekly_row.get("predicted_lst_c"))
+            frame, feature_notes = weekly_feature_frame(weekly_row, week)
+            value = None
+            if frame is not None:
+                try:
+                    model_frame = frame.copy()
+                    model_frame.insert(0, "week_start", week)
+                    model_frame.insert(0, "point_id", point_id)
+                    predicted, _ = predict_layer(
+                        model_frame,
+                        bundles,
+                        "model1",
+                        aqua_share_fallback=fallback,
+                    )
+                    value = _finite(predicted.iloc[0])
+                except Exception:
+                    value = None
+            if value is None:
+                value = stored_value
+            if value is not None:
+                version = str(
+                    bundles["model1"].get("model_version")
+                    or "urbanheat_extratrees_lst_v1_fixed"
+                )
+                features = (
+                    list(bundles["model1"].get("features", []))
+                    if frame is not None
+                    else []
+                )
+                feature_values = (
+                    {
+                        column: _finite(frame.iloc[0].get(column))
+                        for column in frame.columns
+                    }
+                    if frame is not None
+                    else {}
+                )
+                shap_factors, shap_base, shap_notes = explain_weekly(
+                    weekly_row, week, bundles
+                )
+                if latitude is None:
+                    latitude = _finite(weekly_row.get("latitude"))
+                if longitude is None:
+                    longitude = _finite(weekly_row.get("longitude"))
+                notes = [
+                    "Weekly prediction computed by Model 1 v1 from stored "
+                    "ndvi/ndbi features."
+                    if frame is not None
+                    else "Weekly row has no ndvi/ndbi; using stored predicted_lst_c."
+                ]
+                notes.extend(feature_notes)
+                outputs["model1"] = ModelOutput(
+                    status="available",
+                    model_version=version,
+                    target="weekly_lst_prediction_point.predicted_lst_c",
+                    unit="degree_Celsius",
+                    value_c=value,
+                    source_table="weekly_lst_prediction_point",
+                    features=features,
+                    feature_values=feature_values,
+                    shap_factors=shap_factors,
+                    shap_base_value_c=shap_base,
+                    shap_notes=shap_notes,
+                    notes=notes,
+                )
+                outputs["model2"] = ModelOutput(
+                    status="not_available",
+                    model_version=None,
+                    target="spatial_anomaly_c",
+                    unit="degree_Celsius",
+                    source_table="weekly_lst_prediction_point",
+                    features=[],
+                    notes=[
+                        "Model 2 anomaly is not available for weekly point predictions."
+                    ],
+                )
+                warnings.append(
+                    "This point/week uses weekly_lst_prediction_point "
+                    f"(Model 1 {version}); Model 2 anomaly is not available."
+                )
 
     return PredictResponse(
         point_id=point_id,

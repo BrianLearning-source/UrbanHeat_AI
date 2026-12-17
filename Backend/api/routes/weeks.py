@@ -45,8 +45,8 @@ def available_weeks(
         shared = sorted(set1 & set2 | set(v2_weeks))
         if v2_weeks:
             notes.append(
-                "Shared weeks combine the v1 model intersection and v2 weekly "
-                "point predictions from weekly_lst_prediction_point."
+                "Shared weeks combine the v1 model intersection and weekly "
+                "point predictions from weekly_lst_prediction_point (Model 1 v1)."
             )
         else:
             notes.append(
