@@ -40,3 +40,6 @@ curl -s "$BASE/heatmap?week=2026-12-07&model=model1" | python3 -c "import sys,js
 for W in 2026-10-12 2026-10-19 2026-10-26 2026-11-02 2026-11-09 2026-11-16 2026-11-23 2026-11-30 2026-12-07; do
   curl -s "$BASE/heatmap?week=$W&model=model1" | python3 -c "import sys,json; d=json.load(sys.stdin); v=[p['predicted_lst_c'] for p in d['points'] if p['predicted_lst_c'] is not None]; print('$W', len(v), round(max(v),2) if v else None, sum(1 for x in v if x>=31))"
 done
+
+# 10. SHAP Model 1 (predict v1): harus ada shap_factors (7 fitur)
+curl -s -X POST "$BASE/predict" -H "Content-Type: application/json" -d '{"point_id":1,"week_start":"2026-09-28"}' | python3 -c "import sys,json; m=json.load(sys.stdin)['model1']; print(m['value_c'], m['shap_base_value_c'], len(m['shap_factors'])); print(m['shap_factors'][0])"
