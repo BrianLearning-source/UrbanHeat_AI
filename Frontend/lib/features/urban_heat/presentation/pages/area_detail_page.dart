@@ -60,9 +60,8 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('PDF export failed: $error')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('PDF export failed: $error')));
     } finally {
       if (mounted) {
         setState(() => _exportingPdf = false);
@@ -183,7 +182,9 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                       return const Center(child: CircularProgressIndicator());
                     }
                     if (snapshot.hasError || !snapshot.hasData) {
-                      debugPrint('AreaDetailPage load error: ${snapshot.error}');
+                      debugPrint(
+                        'AreaDetailPage load error: ${snapshot.error}',
+                      );
                       return InfoCard(
                         child: Text(
                           'Unable to load area details right now. Please check your connection and try again.',
@@ -196,10 +197,14 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text('Geographic Context', style: AppTextStyles.sectionTitle),
+                        Text(
+                          'Geographic Context',
+                          style: AppTextStyles.sectionTitle,
+                        ),
                         const SizedBox(height: AppSpacing.xs),
                         UrbanHeatMap(
-                          markers: prediction.latitude != null &&
+                          markers:
+                              prediction.latitude != null &&
                                   prediction.longitude != null
                               ? [
                                   UrbanHeatMapMarker(
@@ -209,7 +214,8 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                                     ),
                                     label: '#',
                                     title: 'Point ID #${widget.gridId}',
-                                    description: 'Model 1 predicted LST: '
+                                    description:
+                                        'Model 1 predicted LST: '
                                         '${prediction.model1.valueC?.toStringAsFixed(2) ?? 'N/A'} °C',
                                     color: AppColors.accent,
                                     value: prediction.model1.valueC,
@@ -219,9 +225,11 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                           height: 280,
                           showHeatSurface: false,
                           colorScaleLabel: 'Model 1 predicted LST (°C)',
-                          infoMessage: 'The marker is the real grid '
+                          infoMessage:
+                              'The marker is the real grid '
                               'coordinate returned by the prediction API.',
-                          emptyMessage: 'The API did not return coordinates '
+                          emptyMessage:
+                              'The API did not return coordinates '
                               'for point ID ${widget.gridId}.',
                         ),
                         const SizedBox(height: AppSpacing.lg),
@@ -257,7 +265,9 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                                         in data.observations.take(5)) ...[
                                       _liveDetailRow(
                                         _formatApiDate(observation.date),
-                                        observation.valueC?.toStringAsFixed(2) ??
+                                        observation.valueC?.toStringAsFixed(
+                                              2,
+                                            ) ??
                                             'Not available',
                                       ),
                                       const SizedBox(height: AppSpacing.xs),
@@ -279,8 +289,10 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
                               const SizedBox(height: AppSpacing.sm),
                               _ModelInfoRow(
                                 label: 'Model 2 anomaly',
-                                value: prediction.model2.valueC
-                                        ?.toStringAsFixed(2) ??
+                                value:
+                                    prediction.model2.valueC?.toStringAsFixed(
+                                      2,
+                                    ) ??
                                     'Not available',
                               ),
                               const SizedBox(height: AppSpacing.md),
@@ -370,19 +382,17 @@ class _AreaDetailPageState extends State<AreaDetailPage> {
   }
 
   Widget _liveDetailRow(String label, String value) => Row(
-        children: [
-          SizedBox(
-            width: 110,
-            child: Text(
-              label,
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-          Expanded(child: Text(value, style: AppTextStyles.body)),
-        ],
-      );
+    children: [
+      SizedBox(
+        width: 110,
+        child: Text(
+          label,
+          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+        ),
+      ),
+      Expanded(child: Text(value, style: AppTextStyles.body)),
+    ],
+  );
 
   String _formatApiDate(DateTime? value) {
     if (value == null) return 'Not available';

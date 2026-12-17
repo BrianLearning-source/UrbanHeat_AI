@@ -277,12 +277,17 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                                   'grid ${prediction.pointId}.',
                             ),
                             const SizedBox(height: AppSpacing.lg),
+                            if (prediction.model1.shapFactors.isNotEmpty) ...[
+                              _LiveShapFactorsCard(prediction: prediction),
+                              const SizedBox(height: AppSpacing.lg),
+                            ],
                             const _ModelDiagnosticsSection(),
                             const SizedBox(height: AppSpacing.lg),
                             DarkButton(
                               label: 'View Detailed Analysis →',
                               onPressed: () => context.go(
                                 '/hotspots/area/${prediction.pointId}/factors',
+                                extra: {'week': prediction.weekStart},
                               ),
                             ),
                             const SizedBox(height: AppSpacing.sm),
@@ -348,8 +353,10 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                 ),
               ),
             ),
-            const PillBadge(
-              label: 'Model output · hindcast',
+            PillBadge(
+              label: _isForecastWeek(_argWeek())
+                  ? 'Model output · forecast'
+                  : 'Model output · hindcast',
               showDot: true,
               color: AppColors.accent,
             ),
@@ -368,6 +375,9 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
   }
 
   DateTime? _argWeek() => widget.predictionArgs?['week'] as DateTime?;
+
+  bool _isForecastWeek(DateTime? week) =>
+      week != null && week.isAfter(DateTime.now());
 
   String _formatApiDate(DateTime? value) {
     if (value == null) return 'to be loaded';
@@ -554,7 +564,9 @@ class _LivePredictionContext extends StatelessWidget {
                 title: week == null
                     ? 'Not available'
                     : '${week.day.toString().padLeft(2, '0')}/${week.month.toString().padLeft(2, '0')}/${week.year}',
-                subtitle: 'Historical weekly reconstruction.',
+                subtitle: week != null && week.isAfter(DateTime.now())
+                    ? 'Forecast from archived weekly features.'
+                    : 'Hindcast reconstruction from archived weekly features.',
               ),
             ],
           ),
@@ -564,6 +576,77 @@ class _LivePredictionContext extends StatelessWidget {
   }
 }
 
+class _LiveShapFactorsCard extends StatelessWidget {
+  const _LiveShapFactorsCard({required this.prediction});
+
+  final ApiPrediction prediction;
+
+  @override
+  Widget build(BuildContext context) {
+    final factors = prediction.model1.shapFactors;
+    final base = prediction.model1.shapBaseValueC;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle(title: 'SHAP Contributions (Model 1)'),
+        const SizedBox(height: AppSpacing.xs),
+        InfoCard(
+          padding: AppSpacing.cardPaddingAll,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (base != null) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Base value (offset-adjusted)',
+                        style: AppTextStyles.body,
+                      ),
+                    ),
+                    Text(
+                      '${base.toStringAsFixed(2)} °C',
+                      style: AppTextStyles.tabular(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+              for (final factor in factors) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(factor.title, style: AppTextStyles.body),
+                    ),
+                    Text(
+                      '${factor.contributionCelsius >= 0 ? '+' : ''}'
+                      '${factor.contributionCelsius.toStringAsFixed(2)} °C',
+                      style: AppTextStyles.tabular(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${factor.impactLabel.isNotEmpty ? factor.impactLabel : '${factor.percentage}% impact'} · ${factor.feature}',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'SHAP values explain how each Model 1 input shifts the prediction. '
+          'They are attributions, not causal effects.',
+          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+        ),
+      ],
+    );
+  }
+}
 class _PredictionGaugeCard extends StatelessWidget {
   const _PredictionGaugeCard();
 

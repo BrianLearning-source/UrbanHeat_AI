@@ -87,6 +87,16 @@ class CalibrationMetadata(BaseModel):
     min_required_samples: int | None = None
 
 
+class ShapFactor(BaseModel):
+    feature: str
+    title: str
+    value: float | None = None
+    contribution_celsius: float
+    percentage: int
+    direction: str
+    impact_label: str
+
+
 class HeatmapPoint(BaseModel):
     point_id: int
     latitude: float
@@ -99,6 +109,7 @@ class HeatmapPoint(BaseModel):
     lst_surface_category: str | None = None
     observed_lst_c: float | None = None
     observed_label: str = "lst_weekly_real: historical observed LST, not a prediction"
+    model_version: str | None = None
     is_full_week: bool | None = None
     label_valid: bool | None = None
     n_real_days: int | None = None
@@ -117,6 +128,7 @@ class HeatmapResponse(BaseModel):
     evaluation: EvaluationMetadata
     quality: PredictionQuality
     model1_calibration: CalibrationMetadata | None = None
+    model_versions: list[str] = Field(default_factory=list)
 
 
 class PredictRequest(BaseModel):
@@ -131,6 +143,16 @@ class PredictRequest(BaseModel):
         return value
 
 
+class ShapFactor(BaseModel):
+    feature: str
+    title: str
+    value: float | None = None
+    contribution_celsius: float
+    percentage: int
+    direction: str
+    impact_label: str
+
+
 class ModelOutput(BaseModel):
     status: str
     model_version: str | None = None
@@ -140,6 +162,9 @@ class ModelOutput(BaseModel):
     source_table: str | None = None
     features: list[str] = Field(default_factory=list)
     feature_values: dict[str, object] = Field(default_factory=dict)
+    shap_factors: list[ShapFactor] = Field(default_factory=list)
+    shap_base_value_c: float | None = None
+    shap_notes: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     calibration: CalibrationMetadata | None = None
 
@@ -209,6 +234,23 @@ class ObservationsResponse(BaseModel):
     truncated: bool
     rows: list[Observation]
     notes: list[str] = Field(default_factory=list)
+
+
+class WeeklyLstDistrict(BaseModel):
+    kecamatan: str
+    week_start: _dt.date
+    n_points: int | None = None
+    predicted_lst_c: float | None = None
+    model_version: str | None = None
+
+
+class WeeklyLstResponse(BaseModel):
+    week: _dt.date | None = None
+    source_table: str
+    districts: list[WeeklyLstDistrict]
+    available_weeks: list[_dt.date] = Field(default_factory=list)
+    model_versions: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class MitigationEvidence(BaseModel):

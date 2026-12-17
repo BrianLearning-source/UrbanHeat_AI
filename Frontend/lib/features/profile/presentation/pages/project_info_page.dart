@@ -67,7 +67,7 @@ class ProjectInfoPage extends StatelessWidget {
           _InfoSectionCard(
             icon: Icons.analytics_outlined,
             title: 'Understanding the Data',
-            subtitle: 'Observed vs predicted values & hindcast limits',
+            subtitle: 'Observed vs predicted values & weekly limits',
             children: [
               _bodyText(
                 '• Observed vs Predicted LST: Stored observations come from historical '
@@ -76,8 +76,9 @@ class ProjectInfoPage extends StatelessWidget {
                 '• Absolute LST vs Spatial Anomaly: Model 1 shows temperature in °C; '
                 'Model 2 shows whether a grid is warmer (> 0 °C) or cooler (< 0 °C) '
                 'than the city weekly mean. They are never averaged together.\n'
-                '• Hindcast Limitation: Weekly predictions use archived features for '
-                'the target week (hindcast reconstruction), not future weather forecasts.\n'
+                '• Forecast vs Hindcast: The latest week is a 1-week-ahead forecast '
+                'from the latest available NDVI/NDBI features; earlier weeks are '
+                'hindcast reconstructions. No weather forecast inputs are used.\n'
                 '• Unavailable Data: Grid points missing required inputs are reported '
                 'as unavailable and are never filled with synthetic values.',
               ),

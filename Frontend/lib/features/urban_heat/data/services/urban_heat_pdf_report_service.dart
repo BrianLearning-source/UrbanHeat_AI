@@ -28,6 +28,9 @@ class UrbanHeatPdfReportService {
     final generatedText = '${_formatDate(now)} ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')} UTC';
     final latText = prediction.latitude?.toStringAsFixed(5) ?? 'Not available';
     final lonText = prediction.longitude?.toStringAsFixed(5) ?? 'Not available';
+    final isForecast =
+        prediction.weekStart != null &&
+        prediction.weekStart!.isAfter(DateTime.now());
 
     pdf.addPage(
       pw.MultiPage(
@@ -74,10 +77,26 @@ class UrbanHeatPdfReportService {
           pw.SizedBox(height: 14),
           _sectionHeading('2. Prediction Summary'),
           _keyValueTable([
-            ['Model 1 | Absolute LST (deg C)', prediction.model1.valueC != null ? '${prediction.model1.valueC!.toStringAsFixed(2)} deg C' : 'Unavailable (${prediction.model1.status})'],
-            ['Model 1 | Target & Status', '${prediction.model1.target ?? 'Weekly LST'} | ${_statusText(prediction.model1)}'],
-            ['Model 2 | Spatial Anomaly (deg C)', prediction.model2.valueC != null ? '${prediction.model2.valueC! >= 0 ? '+' : ''}${prediction.model2.valueC!.toStringAsFixed(2)} deg C' : 'Unavailable (${prediction.model2.status})'],
-            ['Model 2 | Target & Status', '${prediction.model2.target ?? 'Spatial anomaly'} | ${_statusText(prediction.model2)}'],
+            [
+              'Model 1 | Absolute LST (deg C)',
+              prediction.model1.valueC != null
+                  ? '${prediction.model1.valueC!.toStringAsFixed(2)} deg C'
+                  : 'Unavailable (${prediction.model1.status})',
+            ],
+            [
+              'Model 1 | Target & Status',
+              '${prediction.model1.target ?? 'Weekly LST'} | ${_statusText(prediction.model1)}',
+            ],
+            [
+              'Model 2 | Spatial Anomaly (deg C)',
+              prediction.model2.valueC != null
+                  ? '${prediction.model2.valueC! >= 0 ? '+' : ''}${prediction.model2.valueC!.toStringAsFixed(2)} deg C'
+                  : 'Unavailable (${prediction.model2.status})',
+            ],
+            [
+              'Model 2 | Target & Status',
+              '${prediction.model2.target ?? 'Spatial anomaly'} | ${_statusText(prediction.model2)}',
+            ],
           ]),
           pw.SizedBox(height: 6),
           pw.Text('Note: Model 1 (absolute LST) and Model 2 (spatial anomaly) are independent layers and are never averaged or added together.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
@@ -101,17 +120,63 @@ class UrbanHeatPdfReportService {
           ]),
           if (prediction.warnings.isNotEmpty) ...[
             pw.SizedBox(height: 6),
-            pw.Text('Backend Warnings:', style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
-            ...prediction.warnings.map((warning) => pw.Padding(padding: const pw.EdgeInsets.only(top: 2), child: pw.Text('- $warning', style: const pw.TextStyle(fontSize: 9)))),
+            pw.Text(
+              'Backend Warnings:',
+              style: pw.TextStyle(
+                fontSize: 9.5,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+            ...prediction.warnings.map(
+              (warning) => pw.Padding(
+                padding: const pw.EdgeInsets.only(top: 2),
+                child: pw.Text(
+                  '- $warning',
+                  style: const pw.TextStyle(fontSize: 9),
+                ),
+              ),
+            ),
           ],
           pw.SizedBox(height: 14),
           _sectionHeading('5. Contributing Factors / Model Input Values'),
-          pw.Text('Disclosure: The table below lists actual archived model input values used for inference. They are NOT SHAP attributions or feature importance scores.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+          pw.Text(
+            'Disclosure: The table below lists actual archived model input values (latitude, longitude, NDVI, NDBI) used for inference; they are not causal explanations.',
+            style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+          ),
           pw.SizedBox(height: 6),
           if (_displayFeatureEntries(prediction.model1.featureValues).isEmpty)
             pw.Text('No input feature values were returned for Model 1.', style: const pw.TextStyle(fontSize: 9.5))
           else
             _featureTable(prediction.model1.featureValues),
+          if (prediction.model1.shapFactors.isNotEmpty) ...[
+            pw.SizedBox(height: 10),
+            pw.Text(
+              'SHAP Attributions (Model 1):',
+              style: pw.TextStyle(
+                fontSize: 9.5,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+            pw.SizedBox(height: 4),
+            _shapTable(
+              prediction.model1.shapFactors,
+              prediction.model1.shapBaseValueC,
+            ),
+            pw.SizedBox(height: 2),
+            pw.Text(
+              'SHAP values are attributions, not causal effects.',
+              style: const pw.TextStyle(
+                fontSize: 8.5,
+                color: PdfColors.grey700,
+              ),
+            ),
+          ] else if (prediction.model1.shapNotes.isNotEmpty) ...[
+            pw.SizedBox(height: 6),
+            pw.Text(
+              prediction.model1.shapNotes.join(' '),
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+            ),
+          ],
           pw.SizedBox(height: 14),
           _sectionHeading('6. Mitigation Recommendations (Proposals)'),
           pw.Text('Disclaimer: Recommendations below are rule-based planning proposals for Grid #${prediction.pointId} (Kota Malang). They are not confirmed implementations and do not represent measured temperature reductions.', style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
@@ -126,20 +191,34 @@ class UrbanHeatPdfReportService {
               return pw.Container(
                 margin: const pw.EdgeInsets.only(bottom: 8),
                 padding: const pw.EdgeInsets.all(8),
-                decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey300), borderRadius: pw.BorderRadius.circular(4)),
-                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-                  pw.Text(lines.first, style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                  pw.SizedBox(height: 3),
-                  for (final line in lines.skip(1)) pw.Text(line, style: const pw.TextStyle(fontSize: 9)),
-                ]),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.grey300),
+                  borderRadius: pw.BorderRadius.circular(4),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      lines.first,
+                      style: pw.TextStyle(
+                        fontSize: 10,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                    pw.SizedBox(height: 3),
+                    for (final line in lines.skip(1))
+                      pw.Text(line, style: const pw.TextStyle(fontSize: 9)),
+                  ],
+                ),
               );
             }),
           pw.SizedBox(height: 14),
-          _sectionHeading('7. Data Limitations and Disclaimer'),
+
+          // 8. Weekly prediction notes
+          _sectionHeading('7. Notes'),
           pw.Text(
-            '- Hindcast vs Forecast: Predictions are hindcast-style reconstructions computed from archived weekly features for the target week, not future weather forecasts.\n'
-            '- Observations vs Predictions: Stored observations represent historical records and are kept strictly separate from ML model outputs.\n'
-            '- Missing Data: Grid points lacking required input features are reported as unavailable and are never filled with synthetic estimates.',
+            '- Weekly prediction: ${isForecast ? 'target week $weekText is a forecast from the latest available NDVI/NDBI features and calendar inputs' : 'target week $weekText is a hindcast reconstruction from archived weekly features'}; no weather forecast inputs are used.\n'
+            '- Historical observations (malang_climate_pilot.lst) are kept separate from model outputs; missing values are not estimated.',
             style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey800),
           ),
         ],
@@ -161,7 +240,9 @@ class UrbanHeatPdfReportService {
       mitigationLoadFailed: mitigationLoadFailed,
       observations: observations,
     );
-    final weekStr = prediction.weekStart != null ? _formatDate(prediction.weekStart!) : 'unknown_week';
+    final weekStr = prediction.weekStart != null
+        ? _formatDate(prediction.weekStart!)
+        : 'unknown_week';
     final fileName = 'urbanheat_malang_grid_${prediction.pointId}_$weekStr.pdf';
     return downloadPdfBytes(bytes, fileName);
   }
@@ -222,14 +303,52 @@ class UrbanHeatPdfReportService {
     child: pw.Text(title, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: PdfColor.fromInt(0xFF0F2D37))),
   );
 
-  static pw.Widget _keyValueTable(List<List<String>> rows) => pw.TableHelper.fromTextArray(
-    border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
-    headerCount: 0,
-    cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-    columnWidths: {0: const pw.FlexColumnWidth(2), 1: const pw.FlexColumnWidth(3)},
-    cellStyle: const pw.TextStyle(fontSize: 9.5),
-    data: rows,
-  );
+  static pw.Widget _keyValueTable(List<List<String>> rows) =>
+      pw.TableHelper.fromTextArray(
+        border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
+        headerCount: 0,
+        cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        columnWidths: {
+          0: const pw.FlexColumnWidth(2),
+          1: const pw.FlexColumnWidth(3),
+        },
+        cellStyle: const pw.TextStyle(fontSize: 9.5),
+        data: rows,
+      );
+
+  static pw.Widget _shapTable(List<ApiShapFactor> factors, double? baseValueC) {
+    return pw.TableHelper.fromTextArray(
+      border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
+      headerStyle: pw.TextStyle(
+        fontSize: 9.5,
+        fontWeight: pw.FontWeight.bold,
+        color: PdfColors.white,
+      ),
+      headerDecoration: const pw.BoxDecoration(
+        color: PdfColor.fromInt(0xFF0F2D37),
+      ),
+      cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      cellStyle: const pw.TextStyle(fontSize: 9),
+      headers: const ['Feature', 'Value', 'Contribution (°C)', 'Share'],
+      data: [
+        if (baseValueC != null)
+          [
+            'Base value (offset-adjusted)',
+            '',
+            baseValueC.toStringAsFixed(2),
+            '',
+          ],
+        for (final factor in factors)
+          [
+            factor.title,
+            factor.value?.toStringAsFixed(3) ?? 'N/A',
+            '${factor.contributionCelsius >= 0 ? '+' : ''}'
+                '${factor.contributionCelsius.toStringAsFixed(2)}',
+            '${factor.percentage}%',
+          ],
+      ],
+    );
+  }
 
   static pw.Widget _featureTable(Map<String, double?> featureValues) {
     final entries = _displayFeatureEntries(featureValues);
