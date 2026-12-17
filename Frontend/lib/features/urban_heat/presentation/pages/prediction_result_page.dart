@@ -260,6 +260,10 @@ class _PredictionResultPageState extends State<PredictionResultPage> {
                                   'grid ${prediction.pointId}.',
                             ),
                             const SizedBox(height: AppSpacing.lg),
+                            if (prediction.model1.shapFactors.isNotEmpty) ...[
+                              _LiveShapFactorsCard(prediction: prediction),
+                              const SizedBox(height: AppSpacing.lg),
+                            ],
                             _LiveModelDiagnostics(prediction: prediction),
                             const SizedBox(height: AppSpacing.lg),
                             DarkButton(
@@ -579,17 +583,80 @@ class _LivePredictionContext extends StatelessWidget {
                     : '${week.day.toString().padLeft(2, '0')}/${week.month.toString().padLeft(2, '0')}/${week.year}',
                 subtitle: 'This is a hindcast on archived weekly features.',
               ),
-              const Divider(color: AppColors.border, height: AppSpacing.lg),
-              _ContextRow(
-                icon: Icons.storage_rounded,
-                label: 'Source table',
-                title: prediction.model1.sourceTable ?? 'Not reported',
-                subtitle:
-                    'Model version: '
-                    '${prediction.model1.modelVersion ?? 'not reported'}',
-              ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LiveShapFactorsCard extends StatelessWidget {
+  const _LiveShapFactorsCard({required this.prediction});
+
+  final ApiPrediction prediction;
+
+  @override
+  Widget build(BuildContext context) {
+    final factors = prediction.model1.shapFactors;
+    final base = prediction.model1.shapBaseValueC;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle(title: 'SHAP Contributions (Model 1)'),
+        const SizedBox(height: AppSpacing.xs),
+        InfoCard(
+          padding: AppSpacing.cardPaddingAll,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (base != null) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Base value (offset-adjusted)',
+                        style: AppTextStyles.body,
+                      ),
+                    ),
+                    Text(
+                      '${base.toStringAsFixed(2)} °C',
+                      style: AppTextStyles.tabular(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+              for (final factor in factors) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(factor.title, style: AppTextStyles.body),
+                    ),
+                    Text(
+                      '${factor.contributionCelsius >= 0 ? '+' : ''}'
+                      '${factor.contributionCelsius.toStringAsFixed(2)} °C',
+                      style: AppTextStyles.tabular(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${factor.impactLabel.isNotEmpty ? factor.impactLabel : '${factor.percentage}% impact'} · ${factor.feature}',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'SHAP values explain how each Model 1 input shifts the prediction. '
+          'They are attributions, not causal effects.',
+          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
         ),
       ],
     );
@@ -606,52 +673,24 @@ class _LiveModelDiagnostics extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionTitle(title: 'Model Diagnostics'),
+        const SectionTitle(title: 'Model Information'),
         const SizedBox(height: AppSpacing.xs),
         InfoCard(
           padding: AppSpacing.cardPaddingAll,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Model Architecture', style: AppTextStyles.caption),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Model 1: ${prediction.model1.modelVersion ?? 'not reported'} · '
-                'Model 2: ${prediction.model2.modelVersion ?? 'not reported'}',
-                style: AppTextStyles.bodyLarge.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                'Bundle status: '
-                'Model 1 ${prediction.model1.modelVersion != null ? 'Loaded' : 'Not loaded'} · '
-                'Model 2 ${prediction.model2.modelVersion != null ? 'Loaded' : 'Not loaded'}.',
-                style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              if (prediction.warnings.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.xs),
-                ...prediction.warnings.map(
-                  (warning) => Text(
-                    '• $warning',
-                    style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
               Row(
                 children: [
                   Expanded(
                     child: _DiagnosticMetricBox(
                       label: 'Model 1 (LST)',
-                      value: _predictionStatusLabel(prediction.model1),
-                      status: prediction.model1.modelVersion != null
-                          ? 'Bundle: Loaded · ${prediction.model1.unit ?? '°C'}'
-                          : 'Bundle: Not loaded',
+                      value: prediction.model1.isAvailable
+                          ? 'Available'
+                          : 'Unavailable',
+                      status: prediction.model1.isAvailable
+                          ? 'Loaded'
+                          : 'Not loaded',
                       statusColor: prediction.model1.isAvailable
                           ? AppColors.mitigation
                           : AppColors.heatHigh,
@@ -661,10 +700,12 @@ class _LiveModelDiagnostics extends StatelessWidget {
                   Expanded(
                     child: _DiagnosticMetricBox(
                       label: 'Model 2 (Anomaly)',
-                      value: _predictionStatusLabel(prediction.model2),
-                      status: prediction.model2.modelVersion != null
-                          ? 'Bundle: Loaded · ${prediction.model2.unit ?? '°C'}'
-                          : 'Bundle: Not loaded',
+                      value: prediction.model2.isAvailable
+                          ? 'Available'
+                          : 'Unavailable',
+                      status: prediction.model2.isAvailable
+                          ? 'Loaded'
+                          : 'Not loaded',
                       statusColor: prediction.model2.isAvailable
                           ? AppColors.accent
                           : AppColors.heatHigh,
@@ -677,17 +718,6 @@ class _LiveModelDiagnostics extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  String _predictionStatusLabel(ApiModelOutput model) {
-    final normalizedStatus = model.status.toLowerCase();
-    if (normalizedStatus.contains('skip')) {
-      return 'Skipped';
-    }
-    if (model.isAvailable && model.valueC != null && model.valueC!.isFinite) {
-      return 'Prediction available';
-    }
-    return 'Unavailable (${model.status})';
   }
 }
 

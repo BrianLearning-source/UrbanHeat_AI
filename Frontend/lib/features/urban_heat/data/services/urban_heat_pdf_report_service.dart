@@ -162,14 +162,20 @@ class UrbanHeatPdfReportService {
                   ? '${prediction.model1.valueC!.toStringAsFixed(2)} deg C'
                   : 'Unavailable (${prediction.model1.status})',
             ],
-            ['Model 1 | Target & Status', '${prediction.model1.target ?? 'Weekly LST'} | ${_statusText(prediction.model1)}'],
+            [
+              'Model 1 | Target & Status',
+              '${prediction.model1.target ?? 'Weekly LST'} | ${_statusText(prediction.model1)}',
+            ],
             [
               'Model 2 | Spatial Anomaly (deg C)',
               prediction.model2.valueC != null
                   ? '${prediction.model2.valueC! >= 0 ? '+' : ''}${prediction.model2.valueC!.toStringAsFixed(2)} deg C'
                   : 'Unavailable (${prediction.model2.status})',
             ],
-            ['Model 2 | Target & Status', '${prediction.model2.target ?? 'Spatial anomaly'} | ${_statusText(prediction.model2)}'],
+            [
+              'Model 2 | Target & Status',
+              '${prediction.model2.target ?? 'Spatial anomaly'} | ${_statusText(prediction.model2)}',
+            ],
           ]),
           pw.SizedBox(height: 6),
           pw.Text(
@@ -235,7 +241,10 @@ class UrbanHeatPdfReportService {
             pw.SizedBox(height: 6),
             pw.Text(
               'Backend Warnings:',
-              style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold),
+              style: pw.TextStyle(
+                fontSize: 9.5,
+                fontWeight: pw.FontWeight.bold,
+              ),
             ),
             ...prediction.warnings.map(
               (warning) => pw.Padding(
@@ -252,7 +261,7 @@ class UrbanHeatPdfReportService {
           // 6. Contributing Factors / Model Input Values
           _sectionHeading('5. Contributing Factors / Model Input Values'),
           pw.Text(
-            'Disclosure: The table below lists actual archived model input values (latitude, longitude, NDVI, NDBI) used for inference. They are NOT SHAP attributions or feature importance scores. SHAP explanations are currently unavailable from the backend.',
+            'Disclosure: The table below lists actual archived model input values (latitude, longitude, NDVI, NDBI) used for inference; they are not causal explanations.',
             style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
           ),
           pw.SizedBox(height: 6),
@@ -263,6 +272,35 @@ class UrbanHeatPdfReportService {
             )
           else
             _featureTable(prediction.model1.featureValues),
+          if (prediction.model1.shapFactors.isNotEmpty) ...[
+            pw.SizedBox(height: 10),
+            pw.Text(
+              'SHAP Attributions (Model 1):',
+              style: pw.TextStyle(
+                fontSize: 9.5,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+            pw.SizedBox(height: 4),
+            _shapTable(
+              prediction.model1.shapFactors,
+              prediction.model1.shapBaseValueC,
+            ),
+            pw.SizedBox(height: 2),
+            pw.Text(
+              'SHAP values are attributions, not causal effects.',
+              style: const pw.TextStyle(
+                fontSize: 8.5,
+                color: PdfColors.grey700,
+              ),
+            ),
+          ] else if (prediction.model1.shapNotes.isNotEmpty) ...[
+            pw.SizedBox(height: 6),
+            pw.Text(
+              prediction.model1.shapNotes.join(' '),
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+            ),
+          ],
           pw.SizedBox(height: 14),
 
           // 7. Mitigation Recommendations
@@ -283,37 +321,32 @@ class UrbanHeatPdfReportService {
               style: const pw.TextStyle(fontSize: 9.5),
             )
           else
-            ...mitigations.map(
-              (item) {
-                final lines = buildMitigationReportLines(prediction, item);
-                return pw.Container(
-                  margin: const pw.EdgeInsets.only(bottom: 8),
-                  padding: const pw.EdgeInsets.all(8),
-                  decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: PdfColors.grey300),
-                    borderRadius: pw.BorderRadius.circular(4),
-                  ),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        lines.first,
-                        style: pw.TextStyle(
-                          fontSize: 10,
-                          fontWeight: pw.FontWeight.bold,
-                        ),
+            ...mitigations.map((item) {
+              final lines = buildMitigationReportLines(prediction, item);
+              return pw.Container(
+                margin: const pw.EdgeInsets.only(bottom: 8),
+                padding: const pw.EdgeInsets.all(8),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.grey300),
+                  borderRadius: pw.BorderRadius.circular(4),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      lines.first,
+                      style: pw.TextStyle(
+                        fontSize: 10,
+                        fontWeight: pw.FontWeight.bold,
                       ),
-                      pw.SizedBox(height: 3),
-                      for (final line in lines.skip(1))
-                        pw.Text(
-                          line,
-                          style: const pw.TextStyle(fontSize: 9),
-                        ),
-                    ],
-                  ),
-                );
-              },
-            ),
+                    ),
+                    pw.SizedBox(height: 3),
+                    for (final line in lines.skip(1))
+                      pw.Text(line, style: const pw.TextStyle(fontSize: 9)),
+                  ],
+                ),
+              );
+            }),
           pw.SizedBox(height: 14),
 
           // 8. Data Limitations and Disclaimer
@@ -346,8 +379,7 @@ class UrbanHeatPdfReportService {
     final weekStr = prediction.weekStart != null
         ? _formatDate(prediction.weekStart!)
         : 'unknown_week';
-    final fileName =
-        'urbanheat_malang_grid_${prediction.pointId}_$weekStr.pdf';
+    final fileName = 'urbanheat_malang_grid_${prediction.pointId}_$weekStr.pdf';
     return downloadPdfBytes(bytes, fileName);
   }
 
@@ -429,17 +461,52 @@ class UrbanHeatPdfReportService {
     ),
   );
 
-  static pw.Widget _keyValueTable(List<List<String>> rows) => pw.TableHelper.fromTextArray(
-    border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
-    headerCount: 0,
-    cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-    columnWidths: {
-      0: const pw.FlexColumnWidth(2),
-      1: const pw.FlexColumnWidth(3),
-    },
-    cellStyle: const pw.TextStyle(fontSize: 9.5),
-    data: rows,
-  );
+  static pw.Widget _keyValueTable(List<List<String>> rows) =>
+      pw.TableHelper.fromTextArray(
+        border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
+        headerCount: 0,
+        cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        columnWidths: {
+          0: const pw.FlexColumnWidth(2),
+          1: const pw.FlexColumnWidth(3),
+        },
+        cellStyle: const pw.TextStyle(fontSize: 9.5),
+        data: rows,
+      );
+
+  static pw.Widget _shapTable(List<ApiShapFactor> factors, double? baseValueC) {
+    return pw.TableHelper.fromTextArray(
+      border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.6),
+      headerStyle: pw.TextStyle(
+        fontSize: 9.5,
+        fontWeight: pw.FontWeight.bold,
+        color: PdfColors.white,
+      ),
+      headerDecoration: const pw.BoxDecoration(
+        color: PdfColor.fromInt(0xFF0F2D37),
+      ),
+      cellPadding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      cellStyle: const pw.TextStyle(fontSize: 9),
+      headers: const ['Feature', 'Value', 'Contribution (°C)', 'Share'],
+      data: [
+        if (baseValueC != null)
+          [
+            'Base value (offset-adjusted)',
+            '',
+            baseValueC.toStringAsFixed(2),
+            '',
+          ],
+        for (final factor in factors)
+          [
+            factor.title,
+            factor.value?.toStringAsFixed(3) ?? 'N/A',
+            '${factor.contributionCelsius >= 0 ? '+' : ''}'
+                '${factor.contributionCelsius.toStringAsFixed(2)}',
+            '${factor.percentage}%',
+          ],
+      ],
+    );
+  }
 
   static pw.Widget _featureTable(Map<String, double?> featureValues) {
     final entries = _displayFeatureEntries(featureValues);

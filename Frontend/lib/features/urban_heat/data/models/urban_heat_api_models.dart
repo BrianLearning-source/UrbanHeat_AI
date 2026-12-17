@@ -210,6 +210,36 @@ class ApiHotspotsData {
       );
 }
 
+class ApiShapFactor {
+  const ApiShapFactor({
+    required this.feature,
+    required this.title,
+    required this.contributionCelsius,
+    required this.percentage,
+    this.value,
+    this.direction = '',
+    this.impactLabel = '',
+  });
+
+  final String feature;
+  final String title;
+  final double? value;
+  final double contributionCelsius;
+  final int percentage;
+  final String direction;
+  final String impactLabel;
+
+  factory ApiShapFactor.fromJson(Map<String, dynamic> json) => ApiShapFactor(
+    feature: _asString(json['feature']),
+    title: _asString(json['title'], _asString(json['feature'])),
+    value: _asDouble(json['value']),
+    contributionCelsius: _asDouble(json['contribution_celsius']) ?? 0,
+    percentage: _asInt(json['percentage']) ?? 0,
+    direction: _asString(json['direction']),
+    impactLabel: _asString(json['impact_label']),
+  );
+}
+
 class ApiModelOutput {
   const ApiModelOutput({
     required this.status,
@@ -220,6 +250,9 @@ class ApiModelOutput {
     this.sourceTable,
     this.features = const [],
     this.featureValues = const {},
+    this.shapFactors = const [],
+    this.shapBaseValueC,
+    this.shapNotes = const [],
     this.notes = const [],
   });
 
@@ -231,12 +264,14 @@ class ApiModelOutput {
   final String? sourceTable;
   final List<String> features;
   final Map<String, double?> featureValues;
+  final List<ApiShapFactor> shapFactors;
+  final double? shapBaseValueC;
+  final List<String> shapNotes;
   final List<String> notes;
 
   bool get isAvailable => status == 'available' && valueC != null;
 
-  /// `/predict` returns feature names and input values, not SHAP or importance.
-  bool get hasVerifiedFeatureImportance => false;
+  bool get hasVerifiedFeatureImportance => shapFactors.isNotEmpty;
 
   factory ApiModelOutput.fromJson(Map<String, dynamic> json) {
     final values = <String, double?>{};
@@ -252,6 +287,14 @@ class ApiModelOutput {
       sourceTable: json['source_table']?.toString(),
       features: _asList(json['features']).map(_asString).toList(),
       featureValues: values,
+      shapFactors: _asList(json['shap_factors'])
+          .whereType<Map>()
+          .map(
+            (item) => ApiShapFactor.fromJson(Map<String, dynamic>.from(item)),
+          )
+          .toList(),
+      shapBaseValueC: _asDouble(json['shap_base_value_c']),
+      shapNotes: _asList(json['shap_notes']).map(_asString).toList(),
       notes: _asList(json['notes']).map(_asString).toList(),
     );
   }
