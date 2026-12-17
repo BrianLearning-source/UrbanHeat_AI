@@ -8,6 +8,8 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../data/repositories/notification_repository.dart';
+import '../../../../shared/services/nearest_point.dart';
+import '../../../../shared/services/user_location_service.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
 import '../../../../shared/widgets/buttons.dart';
 import '../../../../shared/widgets/profile_action_menu.dart';
@@ -220,6 +222,58 @@ class _CityOutlook {
   final double? meanLstC;
   final int pointCount;
   final ApiHeatmapData? heatmap;
+}
+
+@visibleForTesting
+List<ApiHeatmapPoint> validHindcastPoints(ApiHeatmapData? heatmap) {
+  final points = heatmap?.predictedPoints ?? const <ApiHeatmapPoint>[];
+  return points
+      .where(
+        (item) =>
+            item.pointId > 0 &&
+            item.predictedLstC != null &&
+            item.predictedLstC!.isFinite &&
+            UrbanHeatMap.hasValidCoordinate(item.latitude, item.longitude),
+      )
+      .toList(growable: false);
+}
+
+class NearestHindcastPoint {
+  const NearestHindcastPoint({
+    required this.point,
+    required this.distanceMeters,
+  });
+
+  final ApiHeatmapPoint point;
+  final double distanceMeters;
+}
+
+@visibleForTesting
+NearestHindcastPoint? findNearestHindcastPoint(
+  Iterable<ApiHeatmapPoint> points,
+  LatLng location,
+) {
+  final nearest = findNearestByLocation(
+    points,
+    location,
+    latitude: (point) => point.latitude,
+    longitude: (point) => point.longitude,
+  );
+  if (nearest == null) return null;
+  return NearestHindcastPoint(
+    point: nearest.item,
+    distanceMeters: nearest.distanceMeters,
+  );
+}
+
+@visibleForTesting
+String formatNearestDistance(double meters) {
+  if (!meters.isFinite) return 'N/A';
+  if (meters < 1000) return '${meters.round()} m';
+  final kilometers = meters / 1000;
+  return kilometers < 10
+      ? '${kilometers.toStringAsFixed(1)} km'
+      : '${kilometers.round()} km';
 }
 
 @visibleForTesting
@@ -889,11 +943,155 @@ class _HeatIntensityLegendItem extends StatelessWidget {
 //   }
 // }
 
-class _LatestObservationCard extends StatelessWidget {
+class _LatestObservationCard extends StatefulWidget {
   const _LatestObservationCard({this.apiRepository, this.outlookFuture});
 
   final UrbanHeatApiRepository? apiRepository;
   final Future<_CityOutlook>? outlookFuture;
+
+  @override
+  State<_LatestObservationCard> createState() => _LatestObservationCardState();
+}
+
+class _LatestObservationCardState extends State<_LatestObservationCard>
+    with WidgetsBindingObserver {
+  UserLocationResult? _locationResult;
+  bool _locationLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadLocation();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final result = _locationResult;
+    if (result == null || result.isAvailable) return;
+    if (result.status == UserLocationStatus.serviceDisabled ||
+        result.status == UserLocationStatus.permissionDeniedForever ||
+        result.status == UserLocationStatus.unavailable) {
+      _loadLocation(notify: true);
+    }
+  }
+
+  void _loadLocation({bool notify = false}) {
+    if (_locationLoading) return;
+    _locationLoading = true;
+    _locationResult = null;
+    if (notify) setState(() {});
+    const service = UserLocationService();
+    unawaited(
+      service.currentLocation().then(
+        (result) {
+          if (!mounted) return;
+          setState(() {
+            _locationLoading = false;
+            _locationResult = result;
+          });
+        },
+        onError: (Object _) {
+          if (!mounted) return;
+          setState(() {
+            _locationLoading = false;
+            _locationResult = const UserLocationResult.unavailable(
+              UserLocationStatus.unavailable,
+            );
+          });
+        },
+      ),
+    );
+  }
+
+  void _openLocationAction() {
+    final result = _locationResult;
+    if (result == null) return;
+    const service = UserLocationService();
+    switch (result.status) {
+      case UserLocationStatus.permissionDeniedForever:
+        unawaited(service.openAppSettings());
+        break;
+      case UserLocationStatus.serviceDisabled:
+        unawaited(service.openLocationSettings());
+        break;
+      case UserLocationStatus.permissionDenied:
+      case UserLocationStatus.unavailable:
+        _loadLocation(notify: true);
+        break;
+      case UserLocationStatus.available:
+        break;
+    }
+  }
+
+  String? _locationActionLabel() {
+    final result = _locationResult;
+    if (result == null) return null;
+    switch (result.status) {
+      case UserLocationStatus.permissionDenied:
+        return 'Allow location';
+      case UserLocationStatus.permissionDeniedForever:
+        return 'Open app settings';
+      case UserLocationStatus.serviceDisabled:
+        return 'Turn on location';
+      case UserLocationStatus.unavailable:
+        return 'Try again';
+      case UserLocationStatus.available:
+        return null;
+    }
+  }
+
+  _HindcastSelection _selectionFor(List<ApiHeatmapPoint> points) {
+    final userLocation = _locationResult?.location;
+    if (userLocation != null) {
+      final nearest = findNearestHindcastPoint(points, userLocation);
+      if (nearest != null) {
+        return _HindcastSelection(
+          point: nearest.point,
+          distanceMeters: nearest.distanceMeters,
+          userLocation: userLocation,
+        );
+      }
+    }
+    return _HindcastSelection(point: points.isEmpty ? null : points.first);
+  }
+
+  Future<void> _openSelectedPoint() async {
+    final outlookFuture = widget.outlookFuture;
+    if (outlookFuture == null) return;
+    try {
+      final outlook = await outlookFuture;
+      final selection = _selectionFor(validHindcastPoints(outlook.heatmap));
+      final point = selection.point;
+      if (!mounted) return;
+      if (point == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No selected hindcast point is available.'),
+          ),
+        );
+        return;
+      }
+      context.go(
+        '/heatmap/prediction',
+        extra: {'pointId': point.pointId, 'week': outlook.week},
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No selected hindcast point is available.'),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -903,39 +1101,7 @@ class _LatestObservationCard extends StatelessWidget {
         SectionTitle(
           title: 'Latest Hindcast Grid',
           action: InkWell(
-            onTap: () async {
-              if (outlookFuture == null) return;
-              try {
-                final outlook = await outlookFuture!;
-                final points =
-                    outlook.heatmap?.predictedPoints
-                        .where(
-                          (item) =>
-                              item.pointId > 0 &&
-                              UrbanHeatMap.hasValidCoordinate(
-                                item.latitude,
-                                item.longitude,
-                              ) &&
-                              item.predictedLstC != null,
-                        )
-                        .toList(growable: false) ??
-                    const <ApiHeatmapPoint>[];
-                final point = points.isEmpty ? null : points.first;
-                if (point == null) return;
-                if (!context.mounted) return;
-                context.go(
-                  '/heatmap/prediction',
-                  extra: {'pointId': point.pointId, 'week': outlook.week},
-                );
-              } catch (_) {
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('No selected hindcast point is available.'),
-                  ),
-                );
-              }
-            },
+            onTap: _openSelectedPoint,
             borderRadius: AppSpacing.roundedSm,
             child: Padding(
               padding: const EdgeInsets.symmetric(
@@ -970,57 +1136,36 @@ class _LatestObservationCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Container(
-                          width: AppSpacing.xl,
-                          height: AppSpacing.xl,
-                          decoration: BoxDecoration(
-                            color: AppColors.accent.withValues(alpha: 0.12),
-                            borderRadius: AppSpacing.roundedSm,
-                          ),
-                          child: const Icon(
-                            Icons.satellite_alt_rounded,
-                            color: AppColors.accent,
-                            size: AppSpacing.md,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                apiRepository == null
-                                    ? 'Model output not connected'
-                                    : 'Model 1 LST · hindcast',
-                                style: AppTextStyles.caption.copyWith(
-                                  color: AppColors.textSecondary,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+                  Container(
+                    width: AppSpacing.xl,
+                    height: AppSpacing.xl,
+                    decoration: BoxDecoration(
+                      color: AppColors.accent.withValues(alpha: 0.12),
+                      borderRadius: AppSpacing.roundedSm,
+                    ),
+                    child: const Icon(
+                      Icons.satellite_alt_rounded,
+                      color: AppColors.accent,
+                      size: AppSpacing.md,
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    'Confidence:\nNot reported',
-                    textAlign: TextAlign.end,
-                    style: AppTextStyles.tabular(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      widget.apiRepository == null
+                          ? 'Model output not connected'
+                          : 'Model 1 LST · hindcast',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              if (outlookFuture == null)
+              if (widget.outlookFuture == null)
                 Container(
                   height: 140,
                   alignment: Alignment.center,
@@ -1036,7 +1181,7 @@ class _LatestObservationCard extends StatelessWidget {
                 )
               else
                 FutureBuilder<_CityOutlook>(
-                  future: outlookFuture,
+                  future: widget.outlookFuture,
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const SizedBox(
@@ -1055,19 +1200,7 @@ class _LatestObservationCard extends StatelessWidget {
                         ),
                       );
                     }
-                    final heatmap = snapshot.data!.heatmap;
-                    final points =
-                        heatmap?.predictedPoints
-                            .where(
-                              (item) =>
-                                  item.predictedLstC != null &&
-                                  UrbanHeatMap.hasValidCoordinate(
-                                    item.latitude,
-                                    item.longitude,
-                                  ),
-                            )
-                            .toList(growable: false) ??
-                        const <ApiHeatmapPoint>[];
+                    final points = validHindcastPoints(snapshot.data!.heatmap);
                     if (points.isEmpty) {
                       return SizedBox(
                         height: 140,
@@ -1080,7 +1213,9 @@ class _LatestObservationCard extends StatelessWidget {
                         ),
                       );
                     }
-                    final point = points.first;
+                    final selection = _selectionFor(points);
+                    final point = selection.point!;
+                    final hasNearest = selection.distanceMeters != null;
                     final centerLat =
                         points.map((p) => p.latitude).reduce((a, b) => a + b) /
                         points.length;
@@ -1092,10 +1227,17 @@ class _LatestObservationCard extends StatelessWidget {
                       (item) => item.predictedLstC,
                     );
                     return UrbanHeatMap(
+                      key: ValueKey(
+                        'latest-hindcast-${point.pointId}-'
+                        '${hasNearest ? 'nearest' : 'city'}',
+                      ),
                       height: 140,
-                      initialCenter: LatLng(centerLat, centerLon),
-                      initialZoom: 11.8,
+                      initialCenter: hasNearest
+                          ? LatLng(point.latitude, point.longitude)
+                          : LatLng(centerLat, centerLon),
+                      initialZoom: hasNearest ? 13.0 : 11.8,
                       minZoom: 11.0,
+                      userLocation: selection.userLocation,
                       heatSurfaceSamples: samples,
                       showHeatSurface: samples.length >= 2,
                       colorScaleLabel: 'Model 1 predicted LST (°C)',
@@ -1117,33 +1259,25 @@ class _LatestObservationCard extends StatelessWidget {
                   },
                 ),
               const SizedBox(height: AppSpacing.md),
-              if (outlookFuture == null)
+              if (widget.outlookFuture == null)
                 Text('No selected grid.', style: AppTextStyles.caption)
               else
                 FutureBuilder<_CityOutlook>(
-                  future: outlookFuture,
+                  future: widget.outlookFuture,
                   builder: (context, snapshot) {
-                    final data = snapshot.data;
-                    final points =
-                        data?.heatmap?.predictedPoints
-                            .where(
-                              (item) =>
-                                  item.predictedLstC != null &&
-                                  UrbanHeatMap.hasValidCoordinate(
-                                    item.latitude,
-                                    item.longitude,
-                                  ),
-                            )
-                            .toList(growable: false) ??
-                        const <ApiHeatmapPoint>[];
-                    final point = points.isEmpty ? null : points.first;
+                    final selection = _selectionFor(
+                      validHindcastPoints(snapshot.data?.heatmap),
+                    );
+                    final point = selection.point;
                     if (point == null) {
                       return Text(
                         'No selected grid.',
                         style: AppTextStyles.caption,
                       );
                     }
+                    final actionLabel = _locationActionLabel();
                     return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Icon(
                           Icons.location_on_outlined,
@@ -1152,13 +1286,47 @@ class _LatestObservationCard extends StatelessWidget {
                         ),
                         const SizedBox(width: AppSpacing.xs),
                         Expanded(
-                          child: Text(
-                            'Grid #${point.pointId} · ${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}',
-                            style: AppTextStyles.body.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 2,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Grid #${point.pointId} · ${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}',
+                                style: AppTextStyles.body.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 2,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _selectionCaption(selection),
+                                style: AppTextStyles.caption.copyWith(
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                              if (actionLabel != null) ...[
+                                const SizedBox(height: AppSpacing.xs),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: InkWell(
+                                    onTap: _openLocationAction,
+                                    borderRadius: AppSpacing.roundedSm,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 2,
+                                      ),
+                                      child: Text(
+                                        actionLabel,
+                                        style: AppTextStyles.caption.copyWith(
+                                          color: AppColors.accent,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],
@@ -1171,6 +1339,39 @@ class _LatestObservationCard extends StatelessWidget {
       ],
     );
   }
+
+  String _selectionCaption(_HindcastSelection selection) {
+    final distanceMeters = selection.distanceMeters;
+    if (distanceMeters != null) {
+      return 'Nearest to your location · '
+          '${formatNearestDistance(distanceMeters)} away';
+    }
+    final result = _locationResult;
+    if (result == null) return 'Locating you to find the nearest grid…';
+    switch (result.status) {
+      case UserLocationStatus.serviceDisabled:
+        return 'Location services are off — showing the first grid point.';
+      case UserLocationStatus.permissionDenied:
+        return 'Location permission denied — showing the first grid point.';
+      case UserLocationStatus.permissionDeniedForever:
+        return 'Location permission blocked — showing the first grid point.';
+      case UserLocationStatus.unavailable:
+      case UserLocationStatus.available:
+        return 'Location unavailable — showing the first grid point.';
+    }
+  }
+}
+
+class _HindcastSelection {
+  const _HindcastSelection({
+    required this.point,
+    this.distanceMeters,
+    this.userLocation,
+  });
+
+  final ApiHeatmapPoint? point;
+  final double? distanceMeters;
+  final LatLng? userLocation;
 }
 
 class _QuickActionsSection extends StatelessWidget {

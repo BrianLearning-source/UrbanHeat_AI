@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../app/theme/app_text_styles.dart';
+import '../../../../shared/services/nearest_point.dart';
+import '../../../../shared/services/user_location_service.dart';
 import '../../../../shared/widgets/app_top_bar.dart';
 import '../../../../shared/widgets/buttons.dart';
 import '../../../../shared/widgets/info_card.dart';
@@ -16,6 +21,30 @@ import '../../../profile/domain/entities/user_profile.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 
 enum ApiHeatLayer { lst, anomaly }
+
+@visibleForTesting
+HeatmapObservation? selectHeatmapObservation(
+  List<HeatmapObservation> observations, {
+  int? selectedId,
+  LatLng? userLocation,
+}) {
+  if (observations.isEmpty) return null;
+  if (selectedId != null) {
+    for (final item in observations) {
+      if (item.id == selectedId) return item;
+    }
+  }
+  if (userLocation != null) {
+    final nearest = findNearestByLocation(
+      observations,
+      userLocation,
+      latitude: (item) => item.latitude,
+      longitude: (item) => item.longitude,
+    );
+    if (nearest != null) return nearest.item;
+  }
+  return observations.first;
+}
 
 class HeatmapPage extends StatefulWidget {
   const HeatmapPage({
@@ -33,7 +62,7 @@ class HeatmapPage extends StatefulWidget {
   State<HeatmapPage> createState() => _HeatmapPageState();
 }
 
-class _HeatmapPageState extends State<HeatmapPage> {
+class _HeatmapPageState extends State<HeatmapPage> with WidgetsBindingObserver {
   late Future<List<HeatmapObservation>> _observationsFuture;
   Future<ApiHeatmapData?>? _apiFuture;
   List<DateTime> _apiWeeks = const [];
@@ -46,19 +75,73 @@ class _HeatmapPageState extends State<HeatmapPage> {
   Object? _apiError;
   bool _apiLoading = false;
   late final Stream<UserProfile?> _profileStream;
+  LatLng? _userLocation;
+  bool _locationLoading = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _profileStream =
         widget.profileRepository?.watchProfile() ??
         Stream<UserProfile?>.value(null);
+    _loadUserLocation();
 
     if (widget.apiRepository != null) {
       _apiFuture = _loadApiHeatmap();
     } else {
       _observationsFuture = _loadObservations();
     }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_userLocation != null) return;
+    _loadUserLocation(notify: true);
+  }
+
+  void _loadUserLocation({bool notify = false}) {
+    if (_locationLoading) return;
+    _locationLoading = true;
+    if (notify) setState(() {});
+    unawaited(
+      const UserLocationService()
+          .currentLocation(requestPermission: false)
+          .then(
+            (result) {
+              if (!mounted) return;
+              setState(() {
+                _locationLoading = false;
+                _userLocation = result.location;
+              });
+            },
+            onError: (Object _) {
+              if (!mounted) return;
+              setState(() => _locationLoading = false);
+            },
+          ),
+    );
+  }
+
+  int? _currentSelectedPointId() {
+    final data = _lastApiData;
+    if (data != null) {
+      final week = _selectedWeek ?? data.week ?? DateTime.now();
+      final selected = selectHeatmapObservation(
+        _apiObservations(data, week),
+        selectedId: _selectedApiPointId,
+        userLocation: _userLocation,
+      );
+      if (selected != null) return selected.id;
+    }
+    return _selectedApiPointId ?? _lastApiData?.predictedPoints.first.pointId;
   }
 
   void _retry() {
@@ -202,9 +285,7 @@ class _HeatmapPageState extends State<HeatmapPage> {
                       onPressed: () => context.go(
                         '/heatmap/prediction',
                         extra: {
-                          'pointId':
-                              _selectedApiPointId ??
-                              _lastApiData?.predictedPoints.first.pointId,
+                          'pointId': _currentSelectedPointId(),
                           'week': _selectedWeek,
                         },
                       ),
@@ -254,10 +335,11 @@ class _HeatmapPageState extends State<HeatmapPage> {
           : (point) => point.predictedLstC,
     );
     if (observations.isEmpty) return _buildApiEmpty(data);
-    final selected = observations.firstWhere(
-      (item) => item.id == _selectedApiPointId,
-      orElse: () => observations.first,
-    );
+    final selected = selectHeatmapObservation(
+      observations,
+      selectedId: _selectedApiPointId,
+      userLocation: _userLocation,
+    )!;
     final apiPoint = data.points.firstWhere(
       (point) => point.pointId == selected.id,
       orElse: () => data.points.first,
@@ -342,6 +424,7 @@ class _HeatmapPageState extends State<HeatmapPage> {
               '${_formatApiDate(week)}-${isAnomaly ? 'anomaly' : 'lst'}',
             ),
             observations: observations,
+            userLocation: _userLocation,
             heatSurfaceSamples: heatSurfaceSamples,
             height: mapHeight,
             minZoom: 11.0,
@@ -457,7 +540,10 @@ class _HeatmapPageState extends State<HeatmapPage> {
     ApiHeatmapData data,
     DateTime week,
   ) {
-    final anomaly = _apiLayer == ApiHeatLayer.anomaly;
+    final anomalyAvailable = data.points.any(
+      (point) => point.predictedAnomalyC != null,
+    );
+    final anomaly = _apiLayer == ApiHeatLayer.anomaly && anomalyAvailable;
     return data.points
         .where(
           (point) => anomaly
@@ -510,10 +596,11 @@ class _HeatmapPageState extends State<HeatmapPage> {
     final dateObservations = observations
         .where((observation) => observation.dateKey == selectedDate)
         .toList();
-    final selectedObservation = dateObservations.firstWhere(
-      (observation) => observation.id == _selectedObservationId,
-      orElse: () => dateObservations.first,
-    );
+    final selectedObservation = selectHeatmapObservation(
+      dateObservations,
+      selectedId: _selectedObservationId,
+      userLocation: _userLocation,
+    )!;
     final earliestDate = dates.last;
     final latestDate = dates.first;
     final mapHeight = (MediaQuery.sizeOf(context).height * 0.48).clamp(
@@ -577,6 +664,7 @@ class _HeatmapPageState extends State<HeatmapPage> {
           UrbanHeatMap(
             key: ValueKey(selectedDate),
             observations: dateObservations,
+            userLocation: _userLocation,
             height: mapHeight,
             selectedObservationId: selectedObservation.id,
             onObservationSelected: (observation) {
