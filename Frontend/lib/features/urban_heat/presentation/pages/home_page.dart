@@ -16,7 +16,6 @@ import '../../../../shared/widgets/profile_action_menu.dart';
 import '../../../auth/domain/repositories/auth_repository.dart';
 // import '../../../../shared/widgets/heat_spectrum_bar.dart';
 import '../../../../shared/widgets/info_card.dart';
-import '../../../../shared/widgets/pill_badge.dart';
 import '../../../../shared/widgets/section_title.dart';
 import '../../../../shared/widgets/urban_heat_map.dart';
 import '../../data/models/urban_heat_api_models.dart';
@@ -102,7 +101,6 @@ class _HomePageState extends State<HomePage> {
     return _CityOutlook(
       week: selectedWeek,
       meanLstC: mean,
-      pointCount: values.length,
       heatmap: selectedHeatmap,
     );
   }
@@ -214,13 +212,11 @@ class _CityOutlook {
   const _CityOutlook({
     required this.week,
     required this.meanLstC,
-    required this.pointCount,
     this.heatmap,
   });
 
   final DateTime week;
   final double? meanLstC;
-  final int pointCount;
   final ApiHeatmapData? heatmap;
 }
 
@@ -449,9 +445,15 @@ class _HeroOutlookCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: AppSpacing.md),
-          Text(
-            'City-wide Heat\nOutlook (Kota\nMalang)',
-            style: AppTextStyles.pageTitle.copyWith(color: AppColors.surface),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'City-wide Heat Outlook\n(Kota Malang)',
+              maxLines: 2,
+              softWrap: false,
+              style: AppTextStyles.pageTitle.copyWith(color: AppColors.surface),
+            ),
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
@@ -525,42 +527,28 @@ class _HeroOutlookCard extends StatelessWidget {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          outlook.meanLstC == null
-                              ? 'Unavailable'
-                              : '${outlook.meanLstC!.toStringAsFixed(2)}°C',
-                          style: AppTextStyles.tabular(
-                            fontSize: 32,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.surface,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        const PillBadge(
-                          label: 'MODEL 1',
-                          showDot: true,
-                          color: AppColors.accent,
-                          isDark: true,
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Text(
-                          'Mean predicted LST',
-                          style: AppTextStyles.caption.copyWith(
-                            color: AppColors.surface.withValues(alpha: 0.7),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      outlook.meanLstC == null
+                          ? 'Unavailable'
+                          : '${outlook.meanLstC!.toStringAsFixed(2)}°C',
+                      style: AppTextStyles.tabular(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.surface,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'Mean predicted LST',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.surface.withValues(alpha: 0.7),
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
                       outlook.meanLstC == null
                           ? 'No valid finite Model 1 LST values · data week ${_formatDate(outlook.week)}'
-                          : '${outlook.pointCount} valid grid points · data week ${_formatDate(outlook.week)}',
+                          : 'Data week ${_formatDate(outlook.week)}',
                       style: AppTextStyles.caption.copyWith(
                         color: AppColors.surface.withValues(alpha: 0.7),
                       ),
