@@ -2,7 +2,8 @@ name: CI
 
 # Runs the offline test suites on pushes and pull requests to the long-lived
 # branches. Both suites use in-memory fakes and HTTP mocks, so no Supabase or
-# model `.joblib` artifacts are needed in CI.
+# model `.joblib` artifacts are needed in CI. The Flutter job copies the
+# placeholder `.env.example` because `pubspec.yaml` declares `.env` as an asset.
 on:
   push:
     branches: [main, develop]
@@ -27,7 +28,7 @@ jobs:
         working-directory: Backend
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -54,7 +55,7 @@ jobs:
         working-directory: Frontend
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -62,6 +63,12 @@ jobs:
           flutter-version: "3.47.2"
           channel: stable
           cache: true
+
+      # `.env` is gitignored but listed as an asset in pubspec.yaml, so the
+      # analyzer warns (and exits 1) when it is missing. Tests use fakes and
+      # never contact Supabase or the backend; placeholder values are enough.
+      - name: Create placeholder .env for analysis
+        run: cp .env.example .env
 
       - name: Install Flutter dependencies
         run: flutter pub get
