@@ -18,6 +18,8 @@ MODEL2_TABLE = "urban_heat_ml_weekly_model2_v1_fixed"
 GRID_TABLE = "urban_heat_grid_points"
 DATASET_VERSION_TABLE = "urban_heat_dataset_versions"
 OBSERVATION_TABLES = ("urban_heat_observations", "malang_climate_pilot")
+WEEKLY_LST_TABLE = "weekly_lst_prediction"
+WEEKLY_LST_POINT_TABLE = "weekly_lst_prediction_point"
 MODEL1_WEEK_COLUMN = "week"
 MODEL2_WEEK_COLUMN = "week_start"
 
@@ -425,3 +427,77 @@ class SupabaseRepository:
             ) from exc
         rows = list(getattr(response, "data", None) or [])
         return rows, len(rows) >= limit
+
+    def fetch_weekly_lst(
+        self, week: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Read weekly district LST predictions, optionally for one Monday week.
+
+        When ``week`` is omitted, only rows for the latest stored week are returned.
+        """
+        filters = {"week_start": week} if week is not None else None
+        rows = self._select_all(
+            WEEKLY_LST_TABLE,
+            columns="kecamatan,week_start,n_points,predicted_lst_c,model_version",
+            filters=filters,
+            order_by=("week_start",),
+        )
+        if week is not None or not rows:
+            return rows
+        latest = max(str(row.get("week_start") or "")[:10] for row in rows)
+        return [
+            row for row in rows if str(row.get("week_start") or "")[:10] == latest
+        ]
+
+    def list_weekly_lst_weeks(self) -> list[str]:
+        rows = self._select_all(
+            WEEKLY_LST_TABLE,
+            columns="week_start",
+            order_by=("week_start",),
+        )
+        return sorted(
+            {
+                str(row.get("week_start") or "")[:10]
+                for row in rows
+                if row.get("week_start")
+            }
+        )
+
+    def fetch_weekly_lst_points(
+        self, week: str, point_id: int | None = None
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, Any] = {"week_start": week}
+        if point_id is not None:
+            filters["point_id"] = point_id
+        base_columns = (
+            "point_id,kecamatan,week_start,latitude,longitude,"
+            "predicted_lst_c,model_version"
+        )
+        try:
+            return self._select_all(
+                WEEKLY_LST_POINT_TABLE,
+                columns=f"{base_columns},ndvi,ndbi",
+                filters=filters,
+                order_by=("point_id",),
+            )
+        except RepositoryError:
+            return self._select_all(
+                WEEKLY_LST_POINT_TABLE,
+                columns=base_columns,
+                filters=filters,
+                order_by=("point_id",),
+            )
+
+    def list_weekly_lst_point_weeks(self) -> list[str]:
+        rows = self._select_all(
+            WEEKLY_LST_POINT_TABLE,
+            columns="week_start",
+            order_by=("week_start",),
+        )
+        return sorted(
+            {
+                str(row.get("week_start") or "")[:10]
+                for row in rows
+                if row.get("week_start")
+            }
+        )

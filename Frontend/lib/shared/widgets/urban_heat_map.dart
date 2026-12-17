@@ -108,6 +108,7 @@ class UrbanHeatMap extends StatefulWidget {
     this.heatSurfaceSamples,
     this.observationsRepository,
     this.markers = const [],
+    this.userLocation,
     this.polygons = const [],
     this.height = 360,
     this.initialCenter,
@@ -152,6 +153,8 @@ class UrbanHeatMap extends StatefulWidget {
   final List<HeatSurfaceSample>? heatSurfaceSamples;
   final HeatmapObservationRepository? observationsRepository;
   final List<UrbanHeatMapMarker> markers;
+  /// Optional device location, drawn as a blue dot separate from grid markers.
+  final LatLng? userLocation;
   final List<List<LatLng>> polygons;
   final double height;
   final LatLng? initialCenter;
@@ -567,6 +570,16 @@ class _UrbanHeatMapState extends State<UrbanHeatMap>
                                 ),
                             ],
                           ),
+                        if (widget.userLocation != null &&
+                            UrbanHeatMap.hasValidCoordinate(
+                              widget.userLocation!.latitude,
+                              widget.userLocation!.longitude,
+                            ))
+                          MarkerLayer(
+                            markers: [
+                              _userLocationMarker(widget.userLocation!),
+                            ],
+                          ),
                         if (observations.isNotEmpty)
                           MarkerLayer(
                             markers: [
@@ -662,6 +675,36 @@ class _UrbanHeatMapState extends State<UrbanHeatMap>
   }
 
   static const Color _unifiedMarkerNavy = Color(0xFF00004D);
+
+  Marker _userLocationMarker(LatLng location) => Marker(
+    point: location,
+    width: 28,
+    height: 28,
+    alignment: Alignment.center,
+    child: Semantics(
+      label: 'Your location',
+      child: IgnorePointer(
+        child: Center(
+          child: Container(
+            width: 18,
+            height: 18,
+            decoration: BoxDecoration(
+              color: const Color(0xFF2563EB),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 2.5),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x552563EB),
+                  blurRadius: 8,
+                  spreadRadius: 2,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 
   Marker _observationMarker(
     List<HeatmapObservation> locationRecords,

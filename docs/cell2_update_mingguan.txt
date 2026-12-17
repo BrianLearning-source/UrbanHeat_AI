@@ -1,0 +1,75 @@
+# Cell 2 - ganti seluruh isi cell 2 dengan kode ini (Opsi A: v1 saja).
+# Cell 1: WEEK_FROM = "2026-10-12", N_MINGGU = 11 (12 Okt-21 Des; atau 9).
+# Cell 1: ganti assert os.path.exists(BASE + "urbanheat_weekly_model_v2.joblib")
+#         menjadi assert os.path.exists(BASE + "urbanheat_extratrees_lst_v1_fixed.joblib")
+# Upload dulu urbanheat_extratrees_lst_v1_fixed.joblib ke BASE di Drive.
+# Catatan: kalau folder app_import_20261012 sudah ada, rename dulu foldernya
+# (atau ubah OUT di cell 1 menjadi app_import_20261012_v1) agar tidak bentrok.
+
+m = joblib.load(BASE + "urbanheat_extratrees_lst_v1_fixed.joblib")
+MODEL_VERSION = str(m.get("model_version") or "urbanheat_extratrees_lst_v1_fixed")
+pk = pd.read_csv(BASE + "point_to_kecamatan.csv")
+cols = ["point_id", "latitude", "longitude"]
+d = pd.read_csv(
+    BASE + "UrbanHeat_AI_dataset_training_multiyear_v3.csv",
+    usecols=cols,
+)
+d = d.drop_duplicates("point_id")
+
+pts = d.merge(pk[["point_id", "kecamatan"]], on="point_id")
+assert len(pts) == 116
+
+os.makedirs(OUT, exist_ok=True)
+for f in ["prediksi_per_titik.csv", "prediksi_per_kecamatan.csv"]:
+    if os.path.exists(OUT + f):
+        raise FileExistsError(OUT + f)
+
+AQUA = float(m.get("aqua_fill", 0.45))
+rows = []
+for ws in pd.date_range(WEEK_FROM, periods=N_MINGGU, freq="7D"):
+    use = sr[sr["completed"] <= ws]
+    comp = use["composite_start"].max()
+    fw = use[use["composite_start"] == comp]
+    fw = fw[["point_id", "ndvi", "ndbi"]]
+    pw = pts.merge(fw, on="point_id", how="left")
+    assert pw.ndvi.notna().all() and pw.ndbi.notna().all()
+    print(ws.date(), "<-", comp.date())
+    X = pw[["latitude", "longitude", "ndvi", "ndbi"]].copy()
+    X["aqua_share"] = AQUA
+    X["doy_sin"] = np.sin(2 * np.pi * ws.dayofyear / 365.25)
+    X["doy_cos"] = np.cos(2 * np.pi * ws.dayofyear / 365.25)
+    p = pw[["point_id", "kecamatan", "latitude", "longitude"]].copy()
+    p["week_start"] = ws.date().isoformat()
+    p["predicted_lst_c"] = (
+        m["model"].predict(X[m["features"]]) - m["offset_c"]
+    )
+    p["ndvi"] = pw["ndvi"]
+    p["ndbi"] = pw["ndbi"]
+    rows.append(p)
+
+per_titik = pd.concat(rows, ignore_index=True).round(4)
+per_titik["model_version"] = MODEL_VERSION
+
+per_kec = (
+    per_titik.groupby(["kecamatan", "week_start"])
+    .agg(
+        n_points=("point_id", "size"),
+        predicted_lst_c=("predicted_lst_c", "mean"),
+    )
+    .reset_index()
+    .round(3)
+)
+per_kec["model_version"] = MODEL_VERSION
+
+per_titik.to_csv(
+    OUT + "prediksi_per_titik.csv",
+    index=False,
+    encoding="utf-8-sig",
+)
+per_kec.to_csv(
+    OUT + "prediksi_per_kecamatan.csv",
+    index=False,
+    encoding="utf-8-sig",
+)
+print("Tersimpan di", OUT)
+display(per_kec)

@@ -45,8 +45,9 @@ class _HotspotsPageState extends State<HotspotsPage> {
   @override
   void initState() {
     super.initState();
-    _profileStream = widget.profileRepository?.watchProfile() ??
-    Stream<UserProfile?>.value(null);
+    _profileStream =
+        widget.profileRepository?.watchProfile() ??
+        Stream<UserProfile?>.value(null);
 
     final apiRepository = widget.apiRepository;
     if (apiRepository != null) {
@@ -140,9 +141,8 @@ class _HotspotsPageState extends State<HotspotsPage> {
                           padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                           child: _HotspotClusterCard(
                             item: item,
-                            onInspect: () => context.go(
-                              hotspotAreaDetailPath(item),
-                            ),
+                            onInspect: () =>
+                                context.go(hotspotAreaDetailPath(item)),
                           ),
                         ),
                       ),
@@ -384,7 +384,6 @@ class _HotspotsPageState extends State<HotspotsPage> {
       ],
     );
   }
-
 }
 
 @visibleForTesting
@@ -673,7 +672,6 @@ class _HotspotClusterCard extends StatelessWidget {
     );
   }
 }
-
 
 class _HotspotsMarkerLegend extends StatelessWidget {
   const _HotspotsMarkerLegend({

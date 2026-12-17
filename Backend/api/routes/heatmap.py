@@ -14,7 +14,7 @@ from ..calibration import (
 )
 from ..config import settings
 from ..dependencies import get_model_bundles, get_repository
-from ..models_loader import predict_layer
+from ..models_loader import predict_layer, weekly_feature_frame
 from ..repositories.supabase import MODEL1_TABLE, MODEL2_TABLE, RepositoryError
 from ..schemas import (
     CalibrationMetadata,
@@ -79,6 +79,171 @@ def _grid_rows(rows: list[dict]) -> list[dict]:
             {"point_id": point_id, "latitude": latitude, "longitude": longitude}
         )
     return grid
+
+
+def _finite_int(value: object) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _weekly_heatmap(
+    repository,
+    target_week: Date,
+    requested: list[str],
+    bundles: dict[str, dict],
+    version: dict,
+) -> HeatmapResponse | None:
+    """Return weekly point rows, computed with Model 1 v1 when features exist."""
+    try:
+        rows = repository.fetch_weekly_lst_points(target_week.isoformat())
+    except (RepositoryError, AttributeError):
+        return None
+    if not rows:
+        return None
+
+    computed: dict[int, float] = {}
+    if "model1" in requested:
+        frames: list[pd.DataFrame] = []
+        point_ids: list[int] = []
+        for row in rows:
+            point_id = _finite_int(row.get("point_id"))
+            if point_id is None:
+                continue
+            frame, _ = weekly_feature_frame(row, target_week.isoformat())
+            if frame is None:
+                continue
+            frame.insert(0, "week_start", target_week.isoformat())
+            frame.insert(0, "point_id", point_id)
+            frames.append(frame)
+            point_ids.append(point_id)
+        if frames:
+            try:
+                predicted, _ = predict_layer(
+                    pd.concat(frames, ignore_index=True),
+                    bundles,
+                    "model1",
+                    aqua_share_fallback=settings.aqua_share_fallback,
+                )
+                for point_id, value in zip(point_ids, predicted.to_numpy()):
+                    number = _finite(value)
+                    if number is not None:
+                        computed[point_id] = number
+            except Exception:
+                computed = {}
+
+    bundle_version = str(
+        bundles.get("model1", {}).get("model_version")
+        or "urbanheat_extratrees_lst_v1_fixed"
+    )
+    points: list[HeatmapPoint] = []
+    for row in rows:
+        point_id = _finite_int(row.get("point_id"))
+        latitude = _finite(row.get("latitude"))
+        longitude = _finite(row.get("longitude"))
+        stored = _finite(row.get("predicted_lst_c"))
+        value = computed.get(point_id) if point_id is not None else None
+        if value is None:
+            value = stored
+        if (
+            point_id is None
+            or latitude is None
+            or longitude is None
+            or value is None
+        ):
+            continue
+        points.append(
+            HeatmapPoint(
+                point_id=point_id,
+                latitude=latitude,
+                longitude=longitude,
+                predicted_lst_c=value,
+                predicted_anomaly_c=None,
+                lst_status=(
+                    "available" if "model1" in requested else "not_requested"
+                ),
+                anomaly_status="not_available",
+                observed_lst_c=None,
+                model_version=(
+                    bundle_version
+                    if point_id in computed
+                    else str(row.get("model_version") or bundle_version)
+                ),
+            )
+        )
+    if not points:
+        return None
+    points.sort(key=lambda item: item.point_id)
+
+    layers: dict[str, HeatmapLayerStatus] = {}
+    if "model1" in requested:
+        layers["model1"] = HeatmapLayerStatus(
+            source_table="weekly_lst_prediction_point",
+            week_column="week_start",
+            available_points=len(points),
+            missing_points=0,
+            notes=[
+                f"{len(computed)}/{len(points)} points computed with Model 1 "
+                "v1 from stored ndvi/ndbi; the rest use stored values."
+            ],
+        )
+    if "model2" in requested:
+        layers["model2"] = HeatmapLayerStatus(
+            source_table="weekly_lst_prediction_point",
+            week_column="week_start",
+            available_points=0,
+            missing_points=len(points),
+            notes=[
+                "Model 2 anomaly is not available for weekly point predictions."
+            ],
+        )
+    evaluation = EvaluationMetadata(
+        status=evaluation_status(target_week),
+        period_start=EVALUATION_START,
+        period_end=EVALUATION_END,
+    )
+    calibration = CalibrationMetadata(
+        status="uncalibrated",
+        applied=False,
+        surface_category="unknown",
+        calibration_version=DEFAULT_CALIBRATION_REGISTRY.calibration_version,
+        provenance=DEFAULT_CALIBRATION_REGISTRY.provenance,
+        explanation=(
+            "Uncalibrated Model 1 satellite-derived LST prediction: no "
+            "validated surface calibration parameters exist."
+        ),
+    )
+    return HeatmapResponse(
+        week=target_week,
+        weekday=target_week.strftime("%A"),
+        requested_models=requested,
+        grid_points=len(points),
+        returned_points=len(points),
+        points=points,
+        layers=layers,
+        warnings=[
+            "This week uses weekly_lst_prediction_point: Model 1 v1 is "
+            "computed from stored ndvi/ndbi when available; Model 2 anomaly "
+            "is not available."
+        ],
+        model_versions=[bundle_version],
+        dataset_version=DatasetVersionMetadata(
+            id=str(version["id"]),
+            version_code=str(version["version_code"]),
+            status=str(version["status"]),
+            grid_count=int(version["grid_count"]),
+        ),
+        evaluation=evaluation,
+        quality=PredictionQuality(
+            week=target_week,
+            evaluation=evaluation,
+            status="complete" if "model1" in requested else "no_source",
+        ),
+        model1_calibration=calibration if "model1" in requested else None,
+    )
 
 
 @router.get("/heatmap", response_model=HeatmapResponse)
@@ -154,7 +319,11 @@ def get_heatmap(
                 combined[f"{name}_{column}"] = combined["point_id"].map(values)
             else:
                 combined[f"{name}_{column}"] = pd.NA
-        combined[f"{name}_has_row"] = combined["point_id"].isin(frame["point_id"])
+        combined[f"{name}_has_row"] = (
+            combined["point_id"].isin(frame["point_id"])
+            if "point_id" in frame.columns
+            else False
+        )
 
     if fallback is not None:
         warnings.append(
@@ -385,6 +554,15 @@ def get_heatmap(
                 "validated surface calibration parameters exist."
             ),
         )
+
+    # Model 1 archive rows are the primary source, matching /predict. Weekly
+    # point rows are only a fallback when the archive has no Model 1 rows.
+    if "model1" in requested and source_frames["model1"].empty:
+        weekly_response = _weekly_heatmap(
+            repository, target_week, requested, bundles, version
+        )
+        if weekly_response is not None:
+            return weekly_response
 
     return HeatmapResponse(
         week=target_week,

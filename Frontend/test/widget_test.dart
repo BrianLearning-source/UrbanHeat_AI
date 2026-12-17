@@ -50,7 +50,7 @@ void main() {
 
     // 1. Start the smoke flow at Home, where the navigation test begins.
     expect(greetingFinder('Nasywa'), findsOneWidget);
-    expect(find.text('City-wide Heat\nOutlook (Kota\nMalang)'), findsOneWidget);
+    expect(find.text('City-wide Heat Outlook\n(Kota Malang)'), findsOneWidget);
 
     // Scroll to and tap "Explore City Heatmap →" -> /heatmap
     final exploreHeatmapFinder = find.text('Explore City Heatmap →');
