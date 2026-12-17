@@ -570,31 +570,34 @@ class _MitigationPageState extends State<MitigationPage> {
                         const SizedBox(height: AppSpacing.md),
                         InfoCard(
                           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
-                          child: Theme(
-                            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                            child: ExpansionTile(
-                              tilePadding: EdgeInsets.zero,
-                              title: Text(
-                                'Data availability & limitations',
-                                style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700),
-                              ),
-                              subtitle: Text(
-                                'View missing inputs and model scope notes',
-                                style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
-                              ),
-                              children: [
-                                if (api.missingInputs.isNotEmpty) ...[
-                                  _CompactNoteGroup(title: 'Unavailable inputs', items: api.missingInputs),
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: Theme(
+                              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                              child: ExpansionTile(
+                                tilePadding: EdgeInsets.zero,
+                                title: Text(
+                                  'Data availability & limitations',
+                                  style: AppTextStyles.body.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                                subtitle: Text(
+                                  'View missing inputs and model scope notes',
+                                  style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
+                                ),
+                                children: [
+                                  if (api.missingInputs.isNotEmpty) ...[
+                                    _CompactNoteGroup(title: 'Unavailable inputs', items: api.missingInputs),
+                                    const SizedBox(height: AppSpacing.xs),
+                                  ],
+                                  if (api.notes.isNotEmpty) ...[
+                                    _CompactNoteGroup(title: 'Evaluation notes', items: api.notes),
+                                    const SizedBox(height: AppSpacing.xs),
+                                  ],
+                                  if (api.warnings.isNotEmpty)
+                                    _CompactNoteGroup(title: 'Scope & warnings', items: api.warnings),
                                   const SizedBox(height: AppSpacing.xs),
                                 ],
-                                if (api.notes.isNotEmpty) ...[
-                                  _CompactNoteGroup(title: 'Evaluation notes', items: api.notes),
-                                  const SizedBox(height: AppSpacing.xs),
-                                ],
-                                if (api.warnings.isNotEmpty)
-                                  _CompactNoteGroup(title: 'Scope & warnings', items: api.warnings),
-                                const SizedBox(height: AppSpacing.xs),
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -635,22 +638,26 @@ class _MitigationPageState extends State<MitigationPage> {
     return InfoCard(
       padding: AppSpacing.cardPaddingAll,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
           children: [
             Text('Selected Area & Heat Overview', style: AppTextStyles.bodyLarge.copyWith(fontWeight: FontWeight.w700)),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppColors.background,
-                borderRadius: AppSpacing.roundedSm,
-                border: Border.all(color: AppColors.border),
+            if (lstCat != 'unavailable')
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: AppSpacing.roundedSm,
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Text(
+                  'LST: ${lstCat.toUpperCase()}',
+                  style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w700),
+                ),
               ),
-              child: Text(
-                lstCat == 'unavailable' ? 'LST: UNAVAILABLE' : 'LST: ${lstCat.toUpperCase()}',
-                style: AppTextStyles.caption.copyWith(fontWeight: FontWeight.w700),
-              ),
-            ),
           ],
         ),
         const SizedBox(height: AppSpacing.xs),
@@ -1011,7 +1018,7 @@ class _MitigationItemCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '${item.category} ? ${item.badge}',
+                  '${item.category} • ${item.badge}',
                   style: AppTextStyles.caption.copyWith(
                     color: style.accent,
                     fontWeight: FontWeight.w700,
@@ -1043,7 +1050,7 @@ class _MitigationItemCard extends StatelessWidget {
                             for (final e in item.evidence)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
-                  child: Text('? ${e.label}: ${e.displayValue}${e.note.isEmpty ? '' : ' ? ${e.note}'}', style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary, height: 1.35)),
+                  child: Text('• ${e.label}: ${e.displayValue}${e.note.isEmpty ? '' : ' • ${e.note}'}', style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary, height: 1.35)),
                 ),            ]),
           ),
         ],
