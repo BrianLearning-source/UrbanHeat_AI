@@ -532,6 +532,7 @@ class _MitigationItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isGreening = item.category.contains('Greening');
     final isRoofing = item.category.contains('Roofing');
+    final fromRule = item.badge != 'General recommendation';
 
     return InfoCard(
       padding: AppSpacing.cardPaddingAll,
@@ -581,26 +582,6 @@ class _MitigationItemCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
-          Row(
-            children: [
-              const Icon(
-                Icons.trending_down_rounded,
-                size: AppSpacing.sm,
-                color: AppColors.mitigation,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Text(
-                  'Indicative impact: ${item.impact} (not measured)',
-                  style: AppTextStyles.caption.copyWith(
-                    color: AppColors.mitigation,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
           Text(
             item.description,
             style: AppTextStyles.body.copyWith(color: AppColors.primary),
@@ -645,11 +626,17 @@ class _MitigationItemCard extends StatelessWidget {
               child: ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(top: AppSpacing.xs),
-                leading: Icon(
-                  Icons.check_circle_outline_rounded,
-                  color: AppColors.mitigation,
-                  size: AppSpacing.md,
-                ),
+                leading: fromRule
+                    ? const Icon(
+                        Icons.warning_amber_rounded,
+                        color: AppColors.heatMedium,
+                        size: AppSpacing.md,
+                      )
+                    : const Icon(
+                        Icons.check_circle_outline_rounded,
+                        color: AppColors.mitigation,
+                        size: AppSpacing.md,
+                      ),
                 title: Text(
                   item.badge,
                   style: AppTextStyles.caption.copyWith(
