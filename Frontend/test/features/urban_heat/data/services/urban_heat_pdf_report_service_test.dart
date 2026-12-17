@@ -7,6 +7,11 @@ import 'package:urbanheat_ai/features/urban_heat/data/models/urban_heat_api_mode
 import 'package:urbanheat_ai/features/urban_heat/data/repositories/urban_heat_api_repository.dart';
 import 'package:urbanheat_ai/features/urban_heat/data/services/urban_heat_pdf_report_service.dart';
 
+DateTime _mondayOf(DateTime value) {
+  final day = DateTime(value.year, value.month, value.day);
+  return day.subtract(Duration(days: day.weekday - DateTime.monday));
+}
+
 void main() {
   const service = UrbanHeatPdfReportService();
   final prediction = ApiPrediction(
@@ -213,6 +218,112 @@ void main() {
 
       expect(bytes.length, greaterThan(1000));
       expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
+    },
+  );
+
+  test(
+    'UrbanHeatPdfReportService includes SHAP attributions and forecast notes',
+    () async {
+      final futureWeek = _mondayOf(
+        DateTime.now().add(const Duration(days: 14)),
+      );
+      final forecastPrediction = ApiPrediction(
+        pointId: 102,
+        weekStart: futureWeek,
+        latitude: -7.95,
+        longitude: 112.63,
+        model1: const ApiModelOutput(
+          status: 'available',
+          valueC: 35.6,
+          modelVersion: 'urbanheat_extratrees_lst_v1_fixed',
+          target: 'lst_weekly_real',
+          unit: 'degree_Celsius',
+          sourceTable: 'urban_heat_ml_weekly_model1_v1_fixed',
+          features: ['ndvi', 'ndbi'],
+          featureValues: {'ndvi': 0.3, 'ndbi': 0.05},
+          shapBaseValueC: 34.4,
+          shapFactors: [
+            ApiShapFactor(
+              feature: 'ndvi',
+              title: 'Low Canopy Deficit (NDVI)',
+              contributionCelsius: 2.1,
+              percentage: 70,
+              direction: 'increase',
+              impactLabel: '+70% impact',
+            ),
+            ApiShapFactor(
+              feature: 'ndbi',
+              title: 'Built-up Surface (NDBI)',
+              contributionCelsius: -0.9,
+              percentage: 30,
+              direction: 'decrease',
+              impactLabel: '-30% impact',
+            ),
+          ],
+          shapNotes: [
+            'SHAP values explain the Model 1 prediction; they are attributions, not causal effects.',
+          ],
+        ),
+        model2: const ApiModelOutput(
+          status: 'not_available',
+          sourceTable: 'weekly_lst_prediction_point',
+        ),
+        predictionPersisted: false,
+      );
+
+      final bytes = await service.buildReportBytes(
+        prediction: forecastPrediction,
+        mitigations: const [],
+        compress: false,
+      );
+      final rawPdf = latin1.decode(bytes);
+
+      expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
+      // PDF text is written as one TJ chunk per word.
+      expect(rawPdf, contains('[(Attributions)]'));
+      expect(rawPdf, contains('[(34.40)]'));
+      expect(rawPdf, contains('[(+2.10)]'));
+      expect(rawPdf, contains('[(70%)]'));
+      expect(rawPdf, contains('[(attributions,)]'));
+      expect(rawPdf, contains('[(forecast)]'));
+      expect(rawPdf, isNot(contains('[(hindcast)]')));
+    },
+  );
+
+  test(
+    'UrbanHeatPdfReportService labels past weeks as hindcast and shows SHAP notes',
+    () async {
+      final pastWeek = _mondayOf(
+        DateTime.now().subtract(const Duration(days: 28)),
+      );
+      final hindcastPrediction = ApiPrediction(
+        pointId: 102,
+        weekStart: pastWeek,
+        latitude: -7.95,
+        longitude: 112.63,
+        model1: const ApiModelOutput(
+          status: 'available',
+          valueC: 35.6,
+          sourceTable: 'urban_heat_ml_weekly_model1_v1_fixed',
+          features: ['ndvi'],
+          featureValues: {'ndvi': 0.3},
+          shapNotes: ['SHAP unavailable: test double has no tree model.'],
+        ),
+        model2: const ApiModelOutput(status: 'not_available'),
+      );
+
+      final bytes = await service.buildReportBytes(
+        prediction: hindcastPrediction,
+        mitigations: const [],
+        compress: false,
+      );
+      final rawPdf = latin1.decode(bytes);
+
+      expect(rawPdf, contains('[(hindcast)]'));
+      expect(rawPdf, contains('[(unavailable:)]'));
+      expect(rawPdf, contains('[(double)]'));
+      expect(rawPdf, isNot(contains('[(Attributions)]')));
+      expect(rawPdf, isNot(contains('[(+2.10)]')));
     },
   );
 }
