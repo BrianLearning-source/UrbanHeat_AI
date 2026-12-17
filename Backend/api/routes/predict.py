@@ -282,7 +282,7 @@ def predict(
             if value is None:
                 value = stored_value
             if value is not None:
-                version = str(
+                weekly_version = str(
                     bundles["model1"].get("model_version")
                     or "urbanheat_extratrees_lst_v1_fixed"
                 )
@@ -315,7 +315,7 @@ def predict(
                 notes.extend(feature_notes)
                 outputs["model1"] = ModelOutput(
                     status="available",
-                    model_version=version,
+                    model_version=weekly_version,
                     target="weekly_lst_prediction_point.predicted_lst_c",
                     unit="degree_Celsius",
                     value_c=value,
@@ -340,7 +340,7 @@ def predict(
                 )
                 warnings.append(
                     "This point/week uses weekly_lst_prediction_point "
-                    f"(Model 1 {version}); Model 2 anomaly is not available."
+                    f"(Model 1 {weekly_version}); Model 2 anomaly is not available."
                 )
 
     return PredictResponse(
